@@ -206,5 +206,16 @@ final class GridLayoutAndModelsTests: XCTestCase {
         XCTAssertEqual(GridLayout.grid3x6.portraitColumnCount(), 3)
         XCTAssertEqual(GridLayout.grid4x4.portraitColumnCount(), 4)
         XCTAssertEqual(GridLayout.grid5x5.portraitColumnCount(), 4)
+
+        #if canImport(CoreGraphics)
+        // 4:3 iPad Landscape (1366x1024) adapts 1b4s to widescreen top hero (65%) + 4-across bottom strip (35%)
+        let iPadLandscapeBounds = CGRect(x: 0, y: 0, width: 1366, height: 1024)
+        let iPad1b4sRects = GridLayout.oneBigFourSmall.cellRects(in: iPadLandscapeBounds, spacing: 0, adaptToOrientation: true)
+        XCTAssertEqual(iPad1b4sRects.count, 5)
+        XCTAssertEqual(iPad1b4sRects[0].width, 1366, accuracy: 0.5)
+        XCTAssertEqual(iPad1b4sRects[0].height, 1024 * 0.65, accuracy: 0.5)
+        XCTAssertEqual(iPad1b4sRects[1].width, 1366 * 0.25, accuracy: 0.5)
+        XCTAssertEqual(iPad1b4sRects[4].maxX, 1366, accuracy: 0.5)
+        #endif
     }
 }

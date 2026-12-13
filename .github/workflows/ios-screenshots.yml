@@ -101,7 +101,8 @@ jobs:
           capture_iphone "01-iphone-portrait-16x9" --screenshot-tab live --screenshot-layout 2x2 --screenshot-viewer-mode compact16x9
           capture_iphone "02-iphone-portrait-1b4s" --screenshot-tab live --screenshot-layout 1b4s --screenshot-viewer-mode compact16x9
           capture_iphone "03-iphone-portrait-2x5" --screenshot-tab live --screenshot-layout 2x5 --screenshot-viewer-mode compact16x9
-          capture_iphone "04-iphone-landscape-1b4s" --screenshot-tab live --screenshot-layout 1b4s --screenshot-landscape
+          capture_iphone "04-iphone-landscape-1b4s" --screenshot-tab live --screenshot-layout 1b4s --screenshot-landscape --screenshot-viewer-mode fillGrid
+          sips -r 270 "screenshots/04-iphone-landscape-1b4s.png" >/dev/null 2>&1 || true
 
           xcrun simctl shutdown "$IPHONE_ID" || true
 
@@ -110,6 +111,12 @@ jobs:
           APP_PATH="build/Build/Products/Debug-iphonesimulator/IPCams.app"
           xcrun simctl boot "$IPAD_ID" || true
           xcrun simctl bootstatus "$IPAD_ID" -b
+          open -a Simulator --args -CurrentDeviceUDID "$IPAD_ID" || true
+          sleep 5
+          osascript -e 'tell application "Simulator" to activate' \
+                    -e 'delay 1' \
+                    -e 'tell application "System Events" to tell process "Simulator" to click menu item "Landscape Left" of menu "Orientation" of menu item "Orientation" of menu "Device" of menu bar 1' || true
+          sleep 2
           xcrun simctl status_bar "$IPAD_ID" override --time "9:41" --batteryState charged --batteryLevel 100 --wifiBars 3
           xcrun simctl install "$IPAD_ID" "$APP_PATH"
 
@@ -122,7 +129,7 @@ jobs:
             xcrun simctl io "$IPAD_ID" screenshot "screenshots/${name}.png"
           }
 
-          capture_ipad "05-ipad-landscape-1b4s" --screenshot-tab live --screenshot-layout 1b4s --screenshot-landscape --screenshot-viewer-mode fillGrid
+          capture_ipad "05-ipad-landscape-1b4s" --screenshot-tab live --screenshot-layout 1b4s --screenshot-landscape --screenshot-viewer-mode compact16x9
           capture_ipad "06-ipad-landscape-3x2" --screenshot-tab live --screenshot-layout 3x2 --screenshot-landscape --screenshot-viewer-mode compact16x9
           capture_ipad "07-ipad-landscape-immersive" --screenshot-tab live --screenshot-layout 3x2 --screenshot-landscape --screenshot-immersive --screenshot-viewer-mode fillGrid
 

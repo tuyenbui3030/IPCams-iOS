@@ -320,9 +320,22 @@ public enum GridLayout: String, Codable, Sendable, CaseIterable, Hashable {
         Self.computeCGRects(from: normalizedCellRects, in: bounds, spacing: spacing)
     }
 
-    /// Computes cell rectangles inside a `CGRect` container, optionally adapting to Portrait orientation.
+    /// Computes cell rectangles inside a `CGRect` container, optionally adapting to Portrait and 4:3 iPad Landscape.
     public func cellRects(in bounds: CGRect, spacing: CGFloat = 0, adaptToOrientation: Bool) -> [CGRect] {
         let isPortrait = adaptToOrientation && bounds.height > bounds.width
+        let aspect = bounds.height > 0 ? (bounds.width / bounds.height) : 1.0
+        if adaptToOrientation && !isPortrait && aspect < 1.55 && self == .oneBigFourSmall {
+            // On 4:3 iPad Landscape, 2x2-left + 2x2-right yields vertical 2:3 cells.
+            // Use a widescreen top hero (65% height, ~2:1) + 4-across bottom strip (35% height).
+            let iPad1b4s: [NormalizedRect] = [
+                NormalizedRect(x: 0.0, y: 0.0, width: 1.0, height: 0.65),
+                NormalizedRect(x: 0.0, y: 0.65, width: 0.25, height: 0.35),
+                NormalizedRect(x: 0.25, y: 0.65, width: 0.25, height: 0.35),
+                NormalizedRect(x: 0.50, y: 0.65, width: 0.25, height: 0.35),
+                NormalizedRect(x: 0.75, y: 0.65, width: 0.25, height: 0.35)
+            ]
+            return Self.computeCGRects(from: iPad1b4s, in: bounds, spacing: spacing)
+        }
         return Self.computeCGRects(from: normalizedCellRects(isPortrait: isPortrait), in: bounds, spacing: spacing)
     }
 

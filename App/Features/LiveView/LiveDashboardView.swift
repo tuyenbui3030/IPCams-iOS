@@ -403,7 +403,7 @@ public struct LiveDashboardView: View {
 
     private func pagedOrientationGridView(isPortrait: Bool) -> some View {
         let overrideFill = (viewerDisplayMode == .fillGrid)
-        return ZStack(alignment: .bottom) {
+        return ZStack(alignment: .bottomTrailing) {
             TabView(selection: $currentPage) {
                 ForEach(0..<pageCount, id: \.self) { pageIndex in
                     let pageCameras = camerasForPage(pageIndex)
@@ -444,10 +444,11 @@ public struct LiveDashboardView: View {
             if pageCount > 1 {
                 Text("\(currentPage + 1)/\(pageCount)")
                     .font(.system(size: 10, weight: .semibold, design: .monospaced))
-                    .foregroundStyle(.white.opacity(0.88))
+                    .foregroundStyle(.white.opacity(0.9))
                     .padding(.horizontal, 8)
                     .padding(.vertical, 3)
-                    .background(.black.opacity(0.62), in: Capsule())
+                    .background(.black.opacity(0.68), in: Capsule())
+                    .padding(.trailing, 8)
                     .padding(.bottom, 6)
                     .allowsHitTesting(false)
             }
