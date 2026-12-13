@@ -237,21 +237,94 @@ public final class MJPEGDecoder: @unchecked Sendable {
     }
 }
 
+private final class HLSObserverRegistry: @unchecked Sendable {
+    private let lock = OSAllocatedUnfairLock()
+    private var kvoObservations: [NSKeyValueObservation] = []
+    private var notificationTokens: [NSObjectProtocol] = []
+
+    func add(kvo: NSKeyValueObservation) {
+        lock.lock()
+        kvoObservations.append(kvo)
+        lock.unlock()
+    }
+
+    func add(token: NSObjectProtocol) {
+        lock.lock()
+        notificationTokens.append(token)
+        lock.unlock()
+    }
+
+    func invalidateAll() {
+        lock.lock()
+        let kvos = kvoObservations
+        let tokens = notificationTokens
+        kvoObservations.removeAll()
+        notificationTokens.removeAll()
+        lock.unlock()
+
+        for obs in kvos {
+            obs.invalidate()
+        }
+        for token in tokens {
+            NotificationCenter.default.removeObserver(token)
+        }
+    }
+}
+
 /// Tier 3 HLS / DASH / HTTP progressive adapter backed by `AVPlayer` and `AVPlayerItemVideoOutput`.
 @MainActor
 public final class HLSStreamAdapter {
     public let player: AVPlayer
     private var videoOutput: AVPlayerItemVideoOutput?
-    private var statusObservation: NSKeyValueObservation?
+    private let observerRegistry = HLSObserverRegistry()
+    private var lastPlaybackError: Error?
 
     public var onStatusChange: (@Sendable (AVPlayerItem.Status, Error?) -> Void)?
+    public var onTimeControlStatusChange: (@Sendable (AVPlayer.TimeControlStatus) -> Void)?
+    public var onPlaybackError: (@Sendable (Error) -> Void)?
+
+    public var isActivelyPlaying: Bool {
+        guard let item = player.currentItem else { return false }
+        return item.status == .readyToPlay && (player.timeControlStatus == .playing || player.rate > 0)
+    }
+
+    public var currentError: Error? {
+        player.currentItem?.error ?? lastPlaybackError
+    }
+
+    public var estimatedBitrateKbps: Double {
+        guard let bitrate = player.currentItem?.accessLog()?.events.last?.indicatedBitrate,
+              bitrate.isFinite,
+              bitrate > 0 else {
+            return 0
+        }
+        return bitrate / 1000.0
+    }
 
     public init(player: AVPlayer = AVPlayer()) {
         self.player = player
-        self.player.automaticallyWaitsToMinimizeStalling = false
+        self.player.automaticallyWaitsToMinimizeStalling = true
     }
 
-    public func load(url: URL, headers: [String: String] = [:]) {
+    deinit {
+        observerRegistry.invalidateAll()
+    }
+
+    public func setMuted(_ muted: Bool) {
+        player.isMuted = muted
+    }
+
+    public func ensureVideoOutputAttached() {
+        guard videoOutput == nil, let item = player.currentItem else { return }
+        let outputAttrs: [String: Any] = [
+            kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange
+        ]
+        let output = AVPlayerItemVideoOutput(pixelBufferAttributes: outputAttrs)
+        item.add(output)
+        self.videoOutput = output
+    }
+
+    public func load(url: URL, headers: [String: String] = [:], enableVideoOutput: Bool = false) {
         stop()
 
         let options: [String: Any] = headers.isEmpty
@@ -259,22 +332,72 @@ public final class HLSStreamAdapter {
             : ["AVURLAssetHTTPHeaderFieldsKey": headers]
         let asset = AVURLAsset(url: url, options: options.isEmpty ? nil : options)
         let item = AVPlayerItem(asset: asset)
-        item.preferredForwardBufferDuration = 1.0
 
-        let outputAttrs: [String: Any] = [
-            kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange
-        ]
-        let output = AVPlayerItemVideoOutput(pixelBufferAttributes: outputAttrs)
-        item.add(output)
-        self.videoOutput = output
+        if enableVideoOutput {
+            let outputAttrs: [String: Any] = [
+                kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange
+            ]
+            let output = AVPlayerItemVideoOutput(pixelBufferAttributes: outputAttrs)
+            item.add(output)
+            self.videoOutput = output
+        }
 
-        statusObservation = item.observe(\.status, options: [.new]) { [weak self] observed, _ in
+        let statusObs = item.observe(\.status, options: [.new]) { [weak self] observed, _ in
             let status = observed.status
             let err = observed.error
             Task { @MainActor [weak self] in
-                self?.onStatusChange?(status, err)
+                guard let self else { return }
+                if status == .failed {
+                    self.lastPlaybackError = err
+                }
+                self.onStatusChange?(status, err)
             }
         }
+        observerRegistry.add(kvo: statusObs)
+
+        let timeControlObs = player.observe(\.timeControlStatus, options: [.new]) { [weak self] observedPlayer, _ in
+            let status = observedPlayer.timeControlStatus
+            Task { @MainActor [weak self] in
+                self?.onTimeControlStatusChange?(status)
+            }
+        }
+        observerRegistry.add(kvo: timeControlObs)
+
+        let failedToken = NotificationCenter.default.addObserver(
+            forName: .AVPlayerItemFailedToPlayToEndTime,
+            object: item,
+            queue: .main
+        ) { [weak self] notification in
+            let err = (notification.userInfo?[AVPlayerItemFailedToPlayToEndTimeErrorKey] as? Error)
+                ?? NSError(
+                    domain: "IPCamsMedia.HLS",
+                    code: -1,
+                    userInfo: [NSLocalizedDescriptionKey: "HLS playback failed to play to end"]
+                )
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                self.lastPlaybackError = err
+                self.onPlaybackError?(err)
+            }
+        }
+        observerRegistry.add(token: failedToken)
+
+        let didPlayToEndToken = NotificationCenter.default.addObserver(
+            forName: .AVPlayerItemDidPlayToEndTime,
+            object: item,
+            queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                guard let self, let currentItem = self.player.currentItem else { return }
+                currentItem.seek(to: .zero) { [weak self] finished in
+                    guard finished else { return }
+                    Task { @MainActor [weak self] in
+                        self?.player.play()
+                    }
+                }
+            }
+        }
+        observerRegistry.add(token: didPlayToEndToken)
 
         player.replaceCurrentItem(with: item)
         player.play()
@@ -312,8 +435,8 @@ public final class HLSStreamAdapter {
     }
 
     public func stop() {
-        statusObservation?.invalidate()
-        statusObservation = nil
+        observerRegistry.invalidateAll()
+        lastPlaybackError = nil
         player.pause()
         player.replaceCurrentItem(with: nil)
         videoOutput = nil

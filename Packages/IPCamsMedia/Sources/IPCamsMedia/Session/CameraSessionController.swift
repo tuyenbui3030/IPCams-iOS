@@ -155,6 +155,7 @@ public final class CameraSessionController {
     private var appSettings: AppSettings
     private var routingRequirements: DecoderRoutingRequirements
     private var password: String?
+    private var activeTransportError: Error?
 
     // Viewport-aware profile tracking
     private var lastGridTileCount: Int = 1
@@ -231,6 +232,7 @@ public final class CameraSessionController {
 
         self.isAudioMuted = !config.audioEnabled
         self.audioEngine.setMuted(!config.audioEnabled)
+        self.hlsAdapter.setMuted(!config.audioEnabled)
         self.audioEngine.configureBackgroundAudioSession(enabled: appSettings.backgroundAudioEnabled)
         self.activeStreamProfile = Self.resolveEffectiveProfile(
             requested: config.streamProfile,
@@ -353,6 +355,23 @@ public final class CameraSessionController {
     public func setAudioMuted(_ muted: Bool) {
         isAudioMuted = muted
         audioEngine.setMuted(muted)
+        hlsAdapter.setMuted(muted)
+        if !muted {
+            configurePlaybackAudioSessionIfNeeded()
+        }
+    }
+
+    private func configurePlaybackAudioSessionIfNeeded() {
+        #if os(iOS)
+        guard !isPushToTalkActive else { return }
+        let session = AVAudioSession.sharedInstance()
+        do {
+            try session.setCategory(.playback, mode: .default, options: [.mixWithOthers])
+            try session.setActive(true)
+        } catch {
+            // Audio session configuration can fail when backgrounded without audio entitlement; ignore safely.
+        }
+        #endif
     }
 
     public func setSoftwareAudioGain(_ gain: Float) {
@@ -500,9 +519,10 @@ public final class CameraSessionController {
                 }
             )
 
+            startConsumerLoop(epoch: epoch)
             _ = try await client.connect(streamEpoch: epoch)
             connectionState = .live
-            startConsumerLoop(epoch: epoch)
+            lastErrorMessage = nil
 
             // Hold until cancelled or disconnected
             while !Task.isCancelled {
@@ -519,17 +539,84 @@ public final class CameraSessionController {
             try await runSnapshotPolling(url: url, epoch: epoch)
 
         case .httpVideo:
+            activeTransportError = nil
             metricsAccumulator.setActiveTier(.avPlayerHLS)
-            hlsAdapter.load(url: url, headers: basicAuthHeaders())
-            connectionState = .live
-            while !Task.isCancelled {
-                if let frame = hlsAdapter.copyCurrentFrame(
-                    cameraID: config.id,
-                    extractLuma: routingRequirements.requiresCPUPixels
-                ) {
-                    metricsAccumulator.recordRenderedFrame()
-                    onDecodedFrame?(frame)
+            hlsAdapter.setMuted(isAudioMuted)
+            configurePlaybackAudioSessionIfNeeded()
+
+            hlsAdapter.onStatusChange = { [weak self] status, error in
+                Task { @MainActor [weak self] in
+                    guard let self else { return }
+                    switch status {
+                    case .readyToPlay:
+                        self.connectionState = .live
+                        self.lastErrorMessage = nil
+                    case .failed:
+                        let err = error ?? RTSPClientError.connectionFailed("HLS playback failed")
+                        self.lastErrorMessage = err.localizedDescription
+                        self.activeTransportError = err
+                    case .unknown:
+                        break
+                    @unknown default:
+                        break
+                    }
                 }
+            }
+            hlsAdapter.onTimeControlStatusChange = { [weak self] tcStatus in
+                Task { @MainActor [weak self] in
+                    guard let self else { return }
+                    if tcStatus == .playing {
+                        self.connectionState = .live
+                        self.lastErrorMessage = nil
+                    }
+                }
+            }
+            hlsAdapter.onPlaybackError = { [weak self] error in
+                Task { @MainActor [weak self] in
+                    guard let self else { return }
+                    self.lastErrorMessage = error.localizedDescription
+                    self.activeTransportError = error
+                }
+            }
+
+            hlsAdapter.load(
+                url: url,
+                headers: basicAuthHeaders(),
+                enableVideoOutput: routingRequirements.requiresCPUPixels
+            )
+
+            var lastHLSTick = Date()
+            while !Task.isCancelled {
+                if let transportError = activeTransportError {
+                    throw transportError
+                }
+                if hlsAdapter.player.currentItem?.status == .failed {
+                    let err = hlsAdapter.currentError ?? RTSPClientError.connectionFailed("HLS playback failed")
+                    lastErrorMessage = err.localizedDescription
+                    throw err
+                }
+
+                if routingRequirements.requiresCPUPixels {
+                    if let frame = hlsAdapter.copyCurrentFrame(cameraID: config.id, extractLuma: true) {
+                        onDecodedFrame?(frame)
+                    }
+                }
+
+                let now = Date()
+                if hlsAdapter.isActivelyPlaying {
+                    if connectionState != .live {
+                        connectionState = .live
+                        lastErrorMessage = nil
+                    }
+                    metricsAccumulator.recordRenderedFrame(now: now)
+                    let kbps = hlsAdapter.estimatedBitrateKbps
+                    if kbps > 0 {
+                        let dt = min(0.5, max(0.01, now.timeIntervalSince(lastHLSTick)))
+                        let approxBytes = max(1, Int((kbps * 1000.0 / 8.0) * dt))
+                        metricsAccumulator.recordReceivedPacket(byteCount: approxBytes, now: now)
+                    }
+                }
+                lastHLSTick = now
                 try? await Task.sleep(nanoseconds: 33_000_000)
             }
 
@@ -770,6 +857,11 @@ public final class CameraSessionController {
             await rtspClient.disconnect(sendTeardown: true)
             self.rtspClient = nil
         }
+        hlsAdapter.onStatusChange = nil
+        hlsAdapter.onTimeControlStatusChange = nil
+        hlsAdapter.onPlaybackError = nil
+        hlsAdapter.stop()
+        activeTransportError = nil
         tasks.set(nil, forKey: "consumer")
     }
 
@@ -795,7 +887,19 @@ public final class CameraSessionController {
         }
     }
 
-    private func buildStreamURL(endpoint: NetworkEndpoint) -> URL? {
+    internal func buildStreamURL(endpoint: NetworkEndpoint) -> URL? {
+        Self.buildStreamURL(
+            config: config,
+            endpoint: endpoint,
+            activeStreamProfile: activeStreamProfile
+        )
+    }
+
+    public static func buildStreamURL(
+        config: CameraConfig,
+        endpoint: NetworkEndpoint,
+        activeStreamProfile: StreamProfile = .main
+    ) -> URL? {
         let rawPath: String
         switch config.protocolMode {
         case .snapshotJPEG:
@@ -827,13 +931,19 @@ public final class CameraSessionController {
                 scheme = endpoint.useTLS ? "rtsps" : "rtsp"
             }
         }
-        let targetEndpoint = NetworkEndpoint(
-            host: endpoint.host,
-            port: endpoint.port,
-            path: effectivePath,
-            useTLS: endpoint.useTLS
-        )
-        return URL(string: targetEndpoint.formattedAddress(scheme: scheme))
+
+        let normalizedPath: String
+        if effectivePath.isEmpty || effectivePath.hasPrefix("/") {
+            normalizedPath = effectivePath
+        } else {
+            normalizedPath = "/\(effectivePath)"
+        }
+        let formattedHost = endpoint.host.contains(":") && !endpoint.host.hasPrefix("[")
+            ? "[\(endpoint.host)]"
+            : endpoint.host
+        let omitPort = (scheme == "https" && endpoint.port == 443) || (scheme == "http" && endpoint.port == 80)
+        let portSegment = omitPort ? "" : ":\(endpoint.port)"
+        return URL(string: "\(scheme)://\(formattedHost)\(portSegment)\(normalizedPath)")
     }
 
     private func resolvedProtocol(for url: URL) -> CameraProtocol {

@@ -12,7 +12,7 @@ public enum RTSPTransportMode: String, Codable, Sendable, CaseIterable, Hashable
 }
 
 /// Errors thrown by `RTSPClient`.
-public enum RTSPClientError: Error, Sendable, Equatable {
+public enum RTSPClientError: Error, LocalizedError, Sendable, Equatable {
     case invalidURL(String)
     case connectionFailed(String)
     case timeout(String)
@@ -21,6 +21,28 @@ public enum RTSPClientError: Error, Sendable, Equatable {
     case httpStatusError(statusCode: Int, reason: String)
     case unsupportedTransport(String)
     case disconnected
+
+    public var errorDescription: String? {
+        switch self {
+        case .invalidURL(let detail):
+            return "Invalid stream URL: \(detail)"
+        case .connectionFailed(let detail):
+            return "Connection failed: \(detail)"
+        case .timeout(let detail):
+            return "Connection timed out: \(detail)"
+        case .protocolError(let detail):
+            return "RTSP protocol error: \(detail)"
+        case .unauthorized:
+            return "Authentication failed (401 Unauthorized). Check username and password."
+        case .httpStatusError(let statusCode, let reason):
+            let suffix = reason.isEmpty ? "" : " (\(reason))"
+            return "Server returned status \(statusCode)\(suffix)"
+        case .unsupportedTransport(let detail):
+            return "Unsupported transport: \(detail)"
+        case .disconnected:
+            return "Stream disconnected."
+        }
+    }
 }
 
 /// Parsed RTSP response message (RFC 2326 / RFC 7826).
@@ -372,60 +394,92 @@ public actor RTSPClient {
             throw RTSPClientError.protocolError("No supported media tracks in SDP")
         }
 
+        var setupSuccessCount = 0
+        var videoTrackSucceeded = false
+
         for track in tracksToSetup {
+            let isOptionalTrack = (track.kind != .video && sdp.videoTrack != nil)
             let trackURL = track.resolvedControlURL(baseURL: baseURL)
-            let transportHeader: String
+            var assignedRTPChannel: UInt8?
 
-            switch transportMode {
-            case .tcpInterleaved:
-                let rtpCh = nextInterleavedChannel
-                let rtcpCh = nextInterleavedChannel &+ 1
-                nextInterleavedChannel &+= 2
-                channelKinds[rtpCh] = track.kind
-                transportHeader = "RTP/AVP/TCP;unicast;interleaved=\(rtpCh)-\(rtcpCh)"
+            do {
+                let transportHeader: String
 
-            case .udp:
-                let rtpPort = try await startUDPListener(trackKind: track.kind)
-                let rtcpPort = rtpPort &+ 1
-                transportHeader = "RTP/AVP;unicast;client_port=\(rtpPort)-\(rtcpPort)"
+                switch transportMode {
+                case .tcpInterleaved:
+                    let rtpCh = nextInterleavedChannel
+                    let rtcpCh = nextInterleavedChannel &+ 1
+                    nextInterleavedChannel &+= 2
+                    assignedRTPChannel = rtpCh
+                    channelKinds[rtpCh] = track.kind
+                    transportHeader = "RTP/AVP/TCP;unicast;interleaved=\(rtpCh)-\(rtcpCh)"
 
-            case .udpMulticast:
-                let port = UInt16(clamping: track.port > 0 ? track.port : 5000)
-                if let multicastAddr = track.connectionAddress, !multicastAddr.isEmpty {
-                    try await startMulticastGroup(address: multicastAddr, port: port, trackKind: track.kind)
-                    transportHeader = "RTP/AVP;multicast;destination=\(multicastAddr);port=\(port)-\(port &+ 1)"
-                } else {
-                    transportHeader = "RTP/AVP;multicast"
+                case .udp:
+                    let rtpPort = try await startUDPListener(trackKind: track.kind)
+                    let rtcpPort = rtpPort &+ 1
+                    transportHeader = "RTP/AVP;unicast;client_port=\(rtpPort)-\(rtcpPort)"
+
+                case .udpMulticast:
+                    let port = UInt16(clamping: track.port > 0 ? track.port : 5000)
+                    if let multicastAddr = track.connectionAddress, !multicastAddr.isEmpty {
+                        try await startMulticastGroup(address: multicastAddr, port: port, trackKind: track.kind)
+                        transportHeader = "RTP/AVP;multicast;destination=\(multicastAddr);port=\(port)-\(port &+ 1)"
+                    } else {
+                        transportHeader = "RTP/AVP;multicast"
+                    }
                 }
-            }
 
-            var setupHeaders = ["Transport": transportHeader]
-            if let sid = sessionID {
-                setupHeaders["Session"] = sid
-            }
-
-            let setupResp = try await sendAuthorizedRequest(
-                method: "SETUP",
-                uri: trackURL.absoluteString,
-                extraHeaders: setupHeaders
-            )
-            guard (200..<300).contains(setupResp.statusCode) else {
-                throw RTSPClientError.httpStatusError(statusCode: setupResp.statusCode, reason: setupResp.reasonPhrase)
-            }
-
-            if let parsedSession = setupResp.parsedSessionHeader {
-                self.sessionID = parsedSession.sessionID
-                if let timeout = parsedSession.timeoutSeconds, timeout >= 5 {
-                    self.sessionTimeout = timeout
+                var setupHeaders = ["Transport": transportHeader]
+                if let sid = sessionID {
+                    setupHeaders["Session"] = sid
                 }
-            }
 
-            // Rebind channel numbers if server overrode interleaved=X-Y in SETUP response
-            if transportMode == .tcpInterleaved,
-               let serverTransport = setupResp.headerValue("transport"),
-               let negotiated = parseInterleavedChannels(from: serverTransport) {
-                channelKinds[negotiated.rtp] = track.kind
+                let setupResp = try await sendAuthorizedRequest(
+                    method: "SETUP",
+                    uri: trackURL.absoluteString,
+                    extraHeaders: setupHeaders
+                )
+                guard (200..<300).contains(setupResp.statusCode) else {
+                    throw RTSPClientError.httpStatusError(statusCode: setupResp.statusCode, reason: setupResp.reasonPhrase)
+                }
+
+                if let parsedSession = setupResp.parsedSessionHeader {
+                    self.sessionID = parsedSession.sessionID
+                    if let timeout = parsedSession.timeoutSeconds, timeout >= 5 {
+                        self.sessionTimeout = timeout
+                    }
+                }
+
+                // Rebind channel numbers if server overrode interleaved=X-Y in SETUP response
+                if transportMode == .tcpInterleaved,
+                   let serverTransport = setupResp.headerValue("transport"),
+                   let negotiated = parseInterleavedChannels(from: serverTransport) {
+                    if let assignedRTPChannel, assignedRTPChannel != negotiated.rtp {
+                        channelKinds.removeValue(forKey: assignedRTPChannel)
+                    }
+                    channelKinds[negotiated.rtp] = track.kind
+                }
+
+                setupSuccessCount += 1
+                if track.kind == .video {
+                    videoTrackSucceeded = true
+                }
+            } catch {
+                if let assignedRTPChannel {
+                    channelKinds.removeValue(forKey: assignedRTPChannel)
+                }
+                if error is CancellationError || (error as? RTSPClientError) == .disconnected {
+                    throw error
+                }
+                if !isOptionalTrack {
+                    throw error
+                }
+                // Optional audio / ONVIF metadata SETUP rejected (e.g., Imou/Dahua); continue with remaining tracks.
             }
+        }
+
+        guard setupSuccessCount > 0, (sdp.videoTrack == nil || videoTrackSucceeded) else {
+            throw RTSPClientError.protocolError("Failed to set up required media track")
         }
 
         // 4. PLAY
@@ -598,8 +652,33 @@ public actor RTSPClient {
         if !queuedResponses.isEmpty {
             return queuedResponses.removeFirst()
         }
-        return try await withCheckedThrowingContinuation { continuation in
-            self.pendingResponseWaiter = continuation
+        return try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { continuation in
+                if Task.isCancelled {
+                    continuation.resume(throwing: CancellationError())
+                    return
+                }
+                if !queuedResponses.isEmpty {
+                    continuation.resume(returning: queuedResponses.removeFirst())
+                    return
+                }
+                if let existing = self.pendingResponseWaiter {
+                    self.pendingResponseWaiter = nil
+                    existing.resume(throwing: RTSPClientError.protocolError("Superseded by newer RTSP request"))
+                }
+                self.pendingResponseWaiter = continuation
+            }
+        } onCancel: {
+            Task {
+                await self.cancelPendingResponseWaiter()
+            }
+        }
+    }
+
+    private func cancelPendingResponseWaiter() {
+        if let waiter = pendingResponseWaiter {
+            pendingResponseWaiter = nil
+            waiter.resume(throwing: CancellationError())
         }
     }
 
@@ -706,7 +785,7 @@ public actor RTSPClient {
                 case .interleaved(let channel, let payload):
                     // Even channels carry RTP, odd channels carry RTCP
                     if channel % 2 == 0 {
-                        let kind = channelKinds[channel] ?? .video
+                        let kind = channelKinds[channel]
                         depacketizer.ingestRTPPacket(payload, trackHint: kind)
                     }
                 }
@@ -830,7 +909,10 @@ public actor RTSPClient {
         if let sessionID {
             headers["Session"] = sessionID
         }
-        _ = try? await sendAuthorizedRequest(method: "GET_PARAMETER", uri: uri, extraHeaders: headers)
+        if let resp = try? await sendAuthorizedRequest(method: "GET_PARAMETER", uri: uri, extraHeaders: headers),
+           resp.statusCode == 451 || resp.statusCode == 501 {
+            _ = try? await sendAuthorizedRequest(method: "OPTIONS", uri: uri, extraHeaders: headers)
+        }
     }
 
     private func parseInterleavedChannels(from transport: String) -> (rtp: UInt8, rtcp: UInt8)? {

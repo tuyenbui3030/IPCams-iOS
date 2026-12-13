@@ -177,6 +177,55 @@ final class HTTPDigestAuthTests: XCTestCase {
         XCTAssertTrue(h3?.contains(#"nonce="n2""#) == true)
     }
 
+    func testImouDahuaChallengeWithoutAlgorithmOmitsMD5WhileKeepingSHA256() throws {
+        // Imou / Dahua RTSP servers omit `algorithm` in WWW-Authenticate and reject explicit `algorithm=MD5`.
+        let dahuaHeader = #"Digest realm="Login to 1A2B3C4D", nonce="d8e9f01234567890", qop="auth""#
+        let dahuaChallenge = try HTTPDigestAuth.parseChallenge(dahuaHeader)
+        XCTAssertEqual(dahuaChallenge.algorithm, .md5)
+        XCTAssertNil(dahuaChallenge.rawParameters["algorithm"])
+
+        let dahuaAuth = HTTPDigestAuth.authorizationHeader(
+            challenge: dahuaChallenge,
+            username: "admin",
+            password: "SafetyCode123",
+            method: "DESCRIBE",
+            uri: "rtsp://192.168.1.50:554/cam/realmonitor?channel=1&subtype=0",
+            nc: 1,
+            cnonce: "aabbccdd"
+        )
+        XCTAssertFalse(dahuaAuth.contains("algorithm="))
+        XCTAssertTrue(dahuaAuth.contains(#"realm="Login to 1A2B3C4D""#))
+        XCTAssertTrue(dahuaAuth.contains(#"response=""#))
+
+        // Explicit algorithm=MD5 in challenge preserves algorithm=MD5 in header.
+        let explicitMD5Header = #"Digest realm="cam", nonce="n1", algorithm=MD5, qop="auth""#
+        let explicitMD5Challenge = try HTTPDigestAuth.parseChallenge(explicitMD5Header)
+        let explicitMD5Auth = HTTPDigestAuth.authorizationHeader(
+            challenge: explicitMD5Challenge,
+            username: "admin",
+            password: "pw",
+            method: "DESCRIBE",
+            uri: "rtsp://192.168.1.50:554/stream1",
+            nc: 1,
+            cnonce: "11223344"
+        )
+        XCTAssertTrue(explicitMD5Auth.contains("algorithm=MD5"))
+
+        // Explicit SHA-256 continues to emit algorithm=SHA-256.
+        let sha256Header = #"Digest realm="cam", nonce="n2", algorithm=SHA-256, qop="auth""#
+        let sha256Challenge = try HTTPDigestAuth.parseChallenge(sha256Header)
+        let sha256Auth = HTTPDigestAuth.authorizationHeader(
+            challenge: sha256Challenge,
+            username: "admin",
+            password: "pw",
+            method: "DESCRIBE",
+            uri: "rtsp://192.168.1.50:554/stream1",
+            nc: 1,
+            cnonce: "11223344"
+        )
+        XCTAssertTrue(sha256Auth.contains("algorithm=SHA-256"))
+    }
+
     // MARK: - Helpers
 
     private func md5Hex(_ value: String) -> String {

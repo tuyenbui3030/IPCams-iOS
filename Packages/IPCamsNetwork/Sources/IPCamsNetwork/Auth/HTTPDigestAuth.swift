@@ -229,10 +229,14 @@ public enum HTTPDigestAuth: Sendable {
             "username=\"\(escapeQuoted(headerUsername))\"",
             "realm=\"\(escapeQuoted(challenge.realm))\"",
             "nonce=\"\(escapeQuoted(challenge.nonce))\"",
-            "uri=\"\(escapeQuoted(uri))\"",
-            "algorithm=\(challenge.algorithm.rawValue)",
-            "response=\"\(response)\""
+            "uri=\"\(escapeQuoted(uri))\""
         ]
+
+        if challenge.rawParameters["algorithm"] != nil || challenge.algorithm != .md5 {
+            parts.append("algorithm=\(challenge.algorithm.rawValue)")
+        }
+
+        parts.append("response=\"\(response)\"")
 
         if let opaque = challenge.opaque {
             parts.append("opaque=\"\(escapeQuoted(opaque))\"")

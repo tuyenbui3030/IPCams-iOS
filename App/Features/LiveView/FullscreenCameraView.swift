@@ -49,6 +49,8 @@ public struct FullscreenCameraView: View {
                 controller: controller,
                 transform: activeCamera.transform,
                 isActiveDisplay: true,
+                activeDecoderTier: controller.metrics.activeDecoderTier,
+                snapshotImage: controller.latestSnapshotCGImage,
                 pipBridge: pipBridge,
                 onSingleTap: {
                     withAnimation(.easeInOut(duration: 0.2)) {
@@ -1025,8 +1027,22 @@ enum SnapshotCapturer {
             return UIImage(cgImage: cgImage)
         }
 
-        if let frame = controller.hlsAdapter.copyCurrentFrame(cameraID: camera.id, extractLuma: false),
-           let pixelBuffer = frame.pixelBuffer {
+        if controller.metrics.activeDecoderTier == .avPlayerHLS || controller.config.protocolMode == .httpVideo {
+            controller.hlsAdapter.ensureVideoOutputAttached()
+            var hlsFrame = controller.hlsAdapter.copyCurrentFrame(cameraID: camera.id, extractLuma: false)
+            if hlsFrame == nil {
+                try? await Task.sleep(nanoseconds: 60_000_000)
+                hlsFrame = controller.hlsAdapter.copyCurrentFrame(cameraID: camera.id, extractLuma: false)
+            }
+            if let pixelBuffer = hlsFrame?.pixelBuffer {
+                let ciImage = CIImage(cvPixelBuffer: pixelBuffer)
+                let context = CIContext()
+                if let cgImage = context.createCGImage(ciImage, from: ciImage.extent) {
+                    return UIImage(cgImage: cgImage)
+                }
+            }
+        } else if let frame = controller.hlsAdapter.copyCurrentFrame(cameraID: camera.id, extractLuma: false),
+                  let pixelBuffer = frame.pixelBuffer {
             let ciImage = CIImage(cvPixelBuffer: pixelBuffer)
             let context = CIContext()
             if let cgImage = context.createCGImage(ciImage, from: ciImage.extent) {

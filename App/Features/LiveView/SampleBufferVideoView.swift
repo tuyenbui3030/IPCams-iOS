@@ -1,5 +1,6 @@
 import AVFoundation
 import AVKit
+import CoreGraphics
 import CoreMedia
 import IPCamsCore
 import IPCamsMedia
@@ -48,6 +49,8 @@ public struct SampleBufferVideoView: UIViewRepresentable {
     public let controller: CameraSessionController
     public let transform: VideoTransform
     public let isActiveDisplay: Bool
+    public let activeDecoderTier: DecoderTier
+    public let snapshotImage: CGImage?
     public let pipBridge: PiPBridge?
     public let onSingleTap: (() -> Void)?
     public let onDoubleTap: (() -> Void)?
@@ -57,6 +60,8 @@ public struct SampleBufferVideoView: UIViewRepresentable {
         controller: CameraSessionController,
         transform: VideoTransform,
         isActiveDisplay: Bool = true,
+        activeDecoderTier: DecoderTier = .directSurface,
+        snapshotImage: CGImage? = nil,
         pipBridge: PiPBridge? = nil,
         onSingleTap: (() -> Void)? = nil,
         onDoubleTap: (() -> Void)? = nil,
@@ -65,6 +70,8 @@ public struct SampleBufferVideoView: UIViewRepresentable {
         self.controller = controller
         self.transform = transform
         self.isActiveDisplay = isActiveDisplay
+        self.activeDecoderTier = activeDecoderTier
+        self.snapshotImage = snapshotImage
         self.pipBridge = pipBridge
         self.onSingleTap = onSingleTap
         self.onDoubleTap = onDoubleTap
@@ -77,23 +84,27 @@ public struct SampleBufferVideoView: UIViewRepresentable {
 
     public func makeUIView(context: Context) -> VideoViewportContainerView {
         let view = VideoViewportContainerView()
-        context.coordinator.attach(to: view)
         view.configure(
             controller: controller,
             transform: transform,
-            isActiveDisplay: isActiveDisplay
+            isActiveDisplay: isActiveDisplay,
+            activeDecoderTier: activeDecoderTier,
+            snapshotImage: snapshotImage
         )
+        context.coordinator.attach(to: view)
         return view
     }
 
     public func updateUIView(_ uiView: VideoViewportContainerView, context: Context) {
         context.coordinator.parent = self
-        context.coordinator.configurePiPIfNeeded(for: controller)
         uiView.configure(
             controller: controller,
             transform: transform,
-            isActiveDisplay: isActiveDisplay
+            isActiveDisplay: isActiveDisplay,
+            activeDecoderTier: activeDecoderTier,
+            snapshotImage: snapshotImage
         )
+        context.coordinator.configurePiPIfNeeded(for: controller)
     }
 
     public static func dismantleUIView(_ uiView: VideoViewportContainerView, coordinator: Coordinator) {
@@ -132,8 +143,18 @@ public struct SampleBufferVideoView: UIViewRepresentable {
         }
 
         func configurePiPIfNeeded(for controller: CameraSessionController) {
-            let layer = controller.directRenderer.displayLayer
-            let layerID = ObjectIdentifier(layer)
+            let isHLS = parent.activeDecoderTier == .avPlayerHLS
+                || controller.metrics.activeDecoderTier == .avPlayerHLS
+                || controller.config.protocolMode == .httpVideo
+
+            let targetLayer: CALayer
+            if isHLS, let playerLayer = containerView?.hlsPlayerLayer {
+                targetLayer = playerLayer
+            } else {
+                targetLayer = controller.directRenderer.displayLayer
+            }
+
+            let layerID = ObjectIdentifier(targetLayer)
             guard configuredLayerID != layerID else {
                 syncBridgeState()
                 return
@@ -147,11 +168,19 @@ public struct SampleBufferVideoView: UIViewRepresentable {
 
             guard supported else { return }
 
-            let contentSource = AVPictureInPictureController.ContentSource(
-                sampleBufferDisplayLayer: layer,
-                playbackDelegate: self
-            )
-            let pip = AVPictureInPictureController(contentSource: contentSource)
+            let pip: AVPictureInPictureController
+            if let playerLayer = targetLayer as? AVPlayerLayer {
+                guard let playerPiP = AVPictureInPictureController(playerLayer: playerLayer) else {
+                    return
+                }
+                pip = playerPiP
+            } else {
+                let contentSource = AVPictureInPictureController.ContentSource(
+                    sampleBufferDisplayLayer: controller.directRenderer.displayLayer,
+                    playbackDelegate: self
+                )
+                pip = AVPictureInPictureController(contentSource: contentSource)
+            }
             pip.delegate = self
             pip.canStartPictureInPictureAutomaticallyFromInline = false
             self.pipController = pip
@@ -272,7 +301,7 @@ public final class VideoViewportContainerView: UIView {
     public let zoomContentView = UIView()
     private let transformContainerView = UIView()
     private let fallbackImageView = UIImageView()
-    private let hlsPlayerLayer = AVPlayerLayer()
+    fileprivate let hlsPlayerLayer = AVPlayerLayer()
 
     private weak var attachedDisplayLayer: AVSampleBufferDisplayLayer?
     private var currentTransform = VideoTransform()
@@ -334,7 +363,9 @@ public final class VideoViewportContainerView: UIView {
     public func configure(
         controller: CameraSessionController,
         transform: VideoTransform,
-        isActiveDisplay: Bool
+        isActiveDisplay: Bool,
+        activeDecoderTier: DecoderTier? = nil,
+        snapshotImage: CGImage? = nil
     ) {
         self.currentTransform = transform
 
@@ -354,8 +385,9 @@ public final class VideoViewportContainerView: UIView {
             }
         }
 
-        let isHLS = controller.metrics.activeDecoderTier == .avPlayerHLS || controller.config.protocolMode == .httpVideo
-        let isMJPEG = controller.metrics.activeDecoderTier == .mjpegSoftware
+        let effectiveTier = activeDecoderTier ?? controller.metrics.activeDecoderTier
+        let isHLS = effectiveTier == .avPlayerHLS || controller.config.protocolMode == .httpVideo
+        let isMJPEG = effectiveTier == .mjpegSoftware
             || controller.config.protocolMode == .mjpegPush
             || controller.config.protocolMode == .snapshotJPEG
 
@@ -366,21 +398,26 @@ public final class VideoViewportContainerView: UIView {
             hlsPlayerLayer.isHidden = false
             fallbackImageView.isHidden = true
             displayLayer.isHidden = true
-        } else if isMJPEG, let cgImage = controller.latestSnapshotCGImage {
-            hlsPlayerLayer.isHidden = true
-            fallbackImageView.image = UIImage(cgImage: cgImage)
-            fallbackImageView.isHidden = false
-            displayLayer.isHidden = true
         } else {
+            if hlsPlayerLayer.player != nil {
+                hlsPlayerLayer.player = nil
+            }
             hlsPlayerLayer.isHidden = true
-            fallbackImageView.isHidden = true
-            displayLayer.isHidden = false
+            if isMJPEG, let cgImage = snapshotImage ?? controller.latestSnapshotCGImage {
+                fallbackImageView.image = UIImage(cgImage: cgImage)
+                fallbackImageView.isHidden = false
+                displayLayer.isHidden = true
+            } else {
+                fallbackImageView.isHidden = true
+                displayLayer.isHidden = false
+            }
         }
 
         applyVideoTransform()
     }
 
     public func detachDisplayLayerIfOwned() {
+        hlsPlayerLayer.player = nil
         guard let layer = attachedDisplayLayer, layer.superlayer === transformContainerView.layer else {
             return
         }
@@ -475,6 +512,8 @@ public struct SampleBufferVideoView: View {
     public let controller: CameraSessionController
     public let transform: VideoTransform
     public let isActiveDisplay: Bool
+    public let activeDecoderTier: DecoderTier
+    public let snapshotImage: CGImage?
     public let pipBridge: PiPBridge?
     public let onSingleTap: (() -> Void)?
     public let onDoubleTap: (() -> Void)?
@@ -484,6 +523,8 @@ public struct SampleBufferVideoView: View {
         controller: CameraSessionController,
         transform: VideoTransform,
         isActiveDisplay: Bool = true,
+        activeDecoderTier: DecoderTier = .directSurface,
+        snapshotImage: CGImage? = nil,
         pipBridge: PiPBridge? = nil,
         onSingleTap: (() -> Void)? = nil,
         onDoubleTap: (() -> Void)? = nil,
@@ -492,6 +533,8 @@ public struct SampleBufferVideoView: View {
         self.controller = controller
         self.transform = transform
         self.isActiveDisplay = isActiveDisplay
+        self.activeDecoderTier = activeDecoderTier
+        self.snapshotImage = snapshotImage
         self.pipBridge = pipBridge
         self.onSingleTap = onSingleTap
         self.onDoubleTap = onDoubleTap

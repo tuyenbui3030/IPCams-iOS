@@ -431,7 +431,7 @@ public struct AddCameraWizardView: View {
             name: trimmedName.isEmpty ? host : trimmedName,
             protocolMode: resolvedProto,
             streamProfile: .main,
-            authMethod: (finalUser?.isEmpty == false) ? .digest : .none,
+            authMethod: (finalUser?.isEmpty == false) ? .auto : .none,
             tlsPolicy: genericTLSPolicy,
             homeEndpoint: NetworkEndpoint(host: host, port: port, path: pathWithQuery, useTLS: useTLS),
             mainStreamPath: pathWithQuery,

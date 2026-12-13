@@ -45,6 +45,8 @@ public struct CameraTileView: View {
                 controller: controller,
                 transform: camera.transform,
                 isActiveDisplay: isActiveDisplay,
+                activeDecoderTier: controller.metrics.activeDecoderTier,
+                snapshotImage: controller.latestSnapshotCGImage,
                 pipBridge: pipBridge,
                 onSingleTap: {
                     toggleControls()
@@ -67,7 +69,6 @@ public struct CameraTileView: View {
             // Offline / Connecting state pill when no fresh frame is present
             if !controller.metrics.isFresh {
                 connectionOverlayBadge
-                    .allowsHitTesting(false)
             }
 
             // LAZY CONTROLS OVERLAY: mounted ONLY after user taps the tile
@@ -91,6 +92,14 @@ public struct CameraTileView: View {
             }
         }
         #endif
+        .onAppear {
+            if controller.connectionState == .idle {
+                container.sessionManager.startSession(
+                    for: camera,
+                    gridTileCount: container.sessionManager.gridTileCountByCamera[camera.id] ?? 1
+                )
+            }
+        }
         .onDisappear {
             hideControlsTask?.cancel()
             hideControlsTask = nil
@@ -154,25 +163,54 @@ public struct CameraTileView: View {
     private var connectionOverlayBadge: some View {
         Group {
             switch controller.connectionState {
-            case .connecting, .reconnecting:
+            case .connecting:
                 ProgressView()
                     .controlSize(.small)
                     .tint(.white)
                     .padding(8)
                     .background(.black.opacity(0.55), in: Circle())
-            case .failed(let message):
+                    .allowsHitTesting(false)
+            case .reconnecting:
                 VStack(spacing: 4) {
+                    ProgressView()
+                        .controlSize(.small)
+                        .tint(.white)
+                    if let errorMessage = controller.lastErrorMessage, !errorMessage.isEmpty {
+                        Text(errorMessage)
+                            .font(.system(size: 10))
+                            .foregroundStyle(.white.opacity(0.85))
+                            .lineLimit(2)
+                            .multilineTextAlignment(.center)
+                    }
+                }
+                .padding(.horizontal, 10)
+                .padding(.vertical, 8)
+                .background(.black.opacity(0.65), in: RoundedRectangle(cornerRadius: 8))
+                .allowsHitTesting(false)
+            case .failed(let message):
+                VStack(spacing: 6) {
                     Image(systemName: "video.slash.fill")
                         .font(.caption)
                         .foregroundStyle(.red)
                     Text(message)
                         .font(.system(size: 10))
-                        .foregroundStyle(.white.opacity(0.8))
+                        .foregroundStyle(.white.opacity(0.85))
                         .lineLimit(2)
                         .multilineTextAlignment(.center)
+                    Button {
+                        controller.reconnect()
+                    } label: {
+                        Label("Retry", systemImage: "arrow.clockwise")
+                            .font(.system(size: 10, weight: .semibold))
+                            .foregroundStyle(.white)
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 4)
+                            .background(Color.white.opacity(0.18), in: Capsule())
+                    }
+                    .buttonStyle(.plain)
                 }
                 .padding(8)
-                .background(.black.opacity(0.65), in: RoundedRectangle(cornerRadius: 8))
+                .background(.black.opacity(0.72), in: RoundedRectangle(cornerRadius: 8))
             case .idle, .live:
                 EmptyView()
             }
@@ -252,6 +290,16 @@ public struct CameraTileView: View {
                 } label: {
                     Image(systemName: "chart.bar.xaxis")
                         .foregroundStyle(showStats ? Color.accentColor : Color.white)
+                }
+
+                if !controller.metrics.isFresh {
+                    Button {
+                        resetAutoHideTimer()
+                        controller.reconnect()
+                    } label: {
+                        Image(systemName: "arrow.clockwise")
+                    }
+                    .accessibilityLabel("Retry")
                 }
 
                 Button {

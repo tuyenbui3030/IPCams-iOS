@@ -206,11 +206,6 @@ public final class DirectSampleBufferRenderer {
 
     private func flushDisplayLayer(removingImage: Bool) {
         displayLayer.sampleBufferRenderer.flush(removingDisplayedImage: removingImage)
-        if removingImage {
-            displayLayer.flushAndRemoveImage()
-        } else {
-            displayLayer.flush()
-        }
     }
 
     private func configureTimebase() {

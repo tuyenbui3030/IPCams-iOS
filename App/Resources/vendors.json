@@ -209,6 +209,15 @@
       "notes": "Lorex IP cameras and NVRs built on Dahua realmonitor RTSP paths."
     },
     {
+      "id": "Imou:IPC",
+      "vendor": "Imou",
+      "model": "Ranger / Cruiser / Bullet / Cue Series",
+      "category": "Camera",
+      "basedOn": "Dahua:IPC",
+      "defaultChannel": "1",
+      "notes": "Imou cameras use Dahua RTSP on port 554 (/cam/realmonitor?channel=%CHANNEL%&subtype=0). Use admin as username and the Safety Code printed on the camera label as %PASSWORD%."
+    },
+    {
       "id": "Reolink:IPC",
       "vendor": "Reolink",
       "model": "RLC-510A / 810A / E1 / TrackMix",
