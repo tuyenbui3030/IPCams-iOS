@@ -1,0 +1,57 @@
+name: IPCams
+options:
+  bundleIdPrefix: com.ipcams
+  deploymentTarget:
+    iOS: "17.0"
+  createIntermediateGroups: true
+  defaultConfig: Debug
+
+packages:
+  IPCams:
+    path: .
+
+targets:
+  IPCams:
+    type: application
+    platform: iOS
+    deploymentTarget: "17.0"
+    info:
+      path: App/Info.plist
+    sources:
+      - path: App
+        excludes:
+          - Info.plist
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.ipcams.ios
+        PRODUCT_NAME: IPCams
+        MARKETING_VERSION: "1.0.0"
+        CURRENT_PROJECT_VERSION: "1"
+        SWIFT_VERSION: "5.10"
+        TARGETED_DEVICE_FAMILY: "1,2"
+        IPHONEOS_DEPLOYMENT_TARGET: "17.0"
+        GENERATE_INFOPLIST_FILE: NO
+        INFOPLIST_FILE: App/Info.plist
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
+        ENABLE_PREVIEWS: YES
+        SUPPORTS_MACCATALYST: NO
+    dependencies:
+      - package: IPCams
+        product: IPCamsCore
+      - package: IPCams
+        product: IPCamsNetwork
+      - package: IPCams
+        product: IPCamsMedia
+      - package: IPCams
+        product: IPCamsAnalytics
+
+schemes:
+  IPCams:
+    build:
+      targets:
+        IPCams: all
+    run:
+      config: Debug
+    archive:
+      config: Release

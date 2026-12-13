@@ -1,0 +1,155 @@
+import XCTest
+@testable import IPCamsCore
+
+final class GridLayoutAndModelsTests: XCTestCase {
+    func testAllGridLayoutsCellCountsAndTilingGeometry() {
+        let expectedCounts: [GridLayout: Int] = [
+            .single: 1,
+            .twoVertical: 2,
+            .twoHorizontal: 2,
+            .three: 3,
+            .grid2x2: 4,
+            .grid2x3: 6,
+            .grid3x2: 6,
+            .grid3x3: 9,
+            .grid2x4: 8,
+            .grid2x5: 10,
+            .grid3x4: 12,
+            .grid3x5: 15,
+            .grid3x6: 18,
+            .grid4x4: 16,
+            .grid5x5: 25,
+            .oneBigFourSmall: 5,
+            .oneBigFiveSmall: 6,
+            .oneBigTwelveSmall: 13,
+            .twoBigEightSmall: 10,
+            .threeBigFourSmall: 7
+        ]
+
+        XCTAssertEqual(GridLayout.allCases.count, expectedCounts.count)
+
+        let bounds = NormalizedRect(x: 0, y: 0, width: 100, height: 100)
+        for layout in GridLayout.allCases {
+            XCTAssertEqual(layout.cellCount, expectedCounts[layout], "Mismatch for \(layout)")
+            let rects = layout.cellRects(in: bounds)
+            XCTAssertEqual(rects.count, layout.cellCount, "Rect count mismatch for \(layout)")
+
+            // Total area should equal bounds area (10,000) without overlaps or gaps.
+            let totalArea = rects.reduce(0.0) { $0 + $1.area }
+            XCTAssertEqual(totalArea, bounds.area, accuracy: 0.001, "Coverage mismatch for \(layout)")
+
+            for i in 0..<rects.count {
+                XCTAssertGreaterThanOrEqual(rects[i].minX, bounds.minX - 0.0001)
+                XCTAssertGreaterThanOrEqual(rects[i].minY, bounds.minY - 0.0001)
+                XCTAssertLessThanOrEqual(rects[i].maxX, bounds.maxX + 0.0001)
+                XCTAssertLessThanOrEqual(rects[i].maxY, bounds.maxY + 0.0001)
+                for j in (i + 1)..<rects.count {
+                    XCTAssertFalse(rects[i].intersects(rects[j]), "Overlap in \(layout) between \(i) and \(j)")
+                }
+            }
+        }
+    }
+
+    func testMotion16x9BitmaskHelpers() {
+        var motion = MotionSettings(enabled: true, sensitivity: 0.75)
+        XCTAssertEqual(motion.gridMaskHex, MotionSettings.allEnabledGridMaskHex)
+        XCTAssertEqual(motion.gridMaskHex.count, 36)
+        XCTAssertEqual(motion.activeCellCount, 144)
+        XCTAssertTrue(motion.isCellEnabled(column: 15, row: 8))
+
+        motion.setCell(column: 0, row: 0, enabled: false)
+        motion.setCell(column: 15, row: 8, enabled: false)
+        XCTAssertFalse(motion.isCellEnabled(column: 0, row: 0))
+        XCTAssertFalse(motion.isCellEnabled(column: 15, row: 8))
+        XCTAssertTrue(motion.isCellEnabled(column: 1, row: 0))
+        XCTAssertEqual(motion.activeCellCount, 142)
+
+        let matrix = MotionSettings.decodeGridMask(motion.gridMaskHex)
+        XCTAssertEqual(matrix.count, 9)
+        XCTAssertEqual(matrix.first?.count, 16)
+        XCTAssertEqual(MotionSettings.encodeGridMask(matrix), motion.gridMaskHex)
+
+        let empty = MotionSettings(gridMaskHex: MotionSettings.allDisabledGridMaskHex)
+        XCTAssertEqual(empty.activeCellCount, 0)
+    }
+
+    func testCoreModelsCodableRoundTrips() throws {
+        let camera = CameraConfig(
+            name: "Driveway",
+            vendorId: "Reolink",
+            modelId: "RLC-810A",
+            protocolMode: .rtspTCP,
+            streamProfile: .main,
+            authMethod: .digest,
+            tlsPolicy: .modernStrict,
+            homeEndpoint: NetworkEndpoint(host: "192.168.1.40", port: 554, path: "/h264Preview_01_main"),
+            remoteEndpoint: NetworkEndpoint(host: "home.example.net", port: 8554, useTLS: true),
+            homeWiFiSSIDs: ["Home5G"],
+            mainStreamPath: "/h264Preview_01_main",
+            subStreamPath: "/h264Preview_01_sub",
+            snapshotPath: "/cgi-bin/api.cgi?cmd=Snap",
+            username: "viewer",
+            credentialKeychainID: "cred-1",
+            tags: ["Exterior", "Front"],
+            ptz: PTZSettings(supported: true, presets: [PTZPreset(id: 1, name: "Gate")], invertPan: true),
+            motion: MotionSettings(enabled: true, sensitivity: 0.8, onCameraMotion: true, autoZoomTrack: true),
+            ai: AISettings(enabled: true, runOnlyOnMotion: true, detectPerson: true, detectVehicle: true),
+            recording: RecordingSettings(enabled: true, destinations: [.local, .telegram]),
+            transform: VideoTransform(rotationDegrees: 90, flipHorizontal: true),
+            audioEnabled: true,
+            batteryPercent: 88
+        )
+
+        let dashboard = Dashboard(
+            name: "Main",
+            tagFilter: "Exterior",
+            layout: .oneBigFiveSmall,
+            cameraIDs: [camera.id],
+            sequenceModeEnabled: true,
+            sequenceIntervalSeconds: 20
+        )
+
+        let event = CameraEvent(
+            cameraID: camera.id,
+            cameraName: camera.name,
+            kind: .person,
+            source: .onvifProfileG,
+            timestamp: Date(timeIntervalSince1970: 1_700_000_123),
+            durationSeconds: 12.5,
+            thumbnailPath: "/thumbs/1.jpg",
+            videoPath: "/clips/1.mp4",
+            confidence: 0.92,
+            roiNormalized: NormalizedRect(x: 0.1, y: 0.2, width: 0.3, height: 0.4),
+            isPinned: true,
+            uploadedDestinations: [.local, .cloud]
+        )
+
+        let settings = AppSettings(
+            powerSafeMode: true,
+            dimScreenOnIdle: false,
+            keepScreenAwake: true,
+            darkModeOnly: true,
+            appLockEnabled: true,
+            biometricEnabled: true,
+            localQuotaMB: 10240,
+            cloudQuotaMB: 4096,
+            ftpQuotaMB: 2048,
+            telegramBotTokenKeychainID: "tg-bot",
+            telegramChatID: "-1001234",
+            webhookURL: "https://hooks.example.com/cam",
+            backgroundAudioEnabled: true,
+            defaultDecoderPreference: .videoToolboxBitmap,
+            homeWiFiSSIDs: ["Home5G"]
+        )
+
+        let encoder = JSONEncoder()
+        encoder.dateEncodingStrategy = .iso8601
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+
+        XCTAssertEqual(try decoder.decode(CameraConfig.self, from: encoder.encode(camera)), camera)
+        XCTAssertEqual(try decoder.decode(Dashboard.self, from: encoder.encode(dashboard)), dashboard)
+        XCTAssertEqual(try decoder.decode(CameraEvent.self, from: encoder.encode(event)), event)
+        XCTAssertEqual(try decoder.decode(AppSettings.self, from: encoder.encode(settings)), settings)
+    }
+}

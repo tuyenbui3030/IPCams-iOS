@@ -1,0 +1,9 @@
+.build/
+.swiftpm/
+DerivedData/
+IPCams.xcodeproj/
+*.xcworkspace/
+build/
+*.ipa
+.DS_Store
+xcuserdata/

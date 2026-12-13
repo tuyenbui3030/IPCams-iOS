@@ -1,0 +1,642 @@
+{
+  "schemaVersion": 1,
+  "updatedAt": "2026-12-13",
+  "placeholders": [
+    "%USERNAME%",
+    "%PASSWORD%",
+    "%PRESETNO%",
+    "%CHANNEL%"
+  ],
+  "vendors": [
+    {
+      "id": "Generic:ONVIF",
+      "vendor": "Generic",
+      "model": "ONVIF Profile S/G/T",
+      "category": "Standard",
+      "recommendedProtocol": "rtsp_tcp",
+      "authType": "digest",
+      "defaultPorts": {
+        "rtsp": 554,
+        "http": 80,
+        "https": 443,
+        "onvif": 80
+      },
+      "defaultChannel": "1",
+      "mainStreamPath": "/onvif1",
+      "subStreamPath": "/onvif2",
+      "snapshotPath": "/onvif-http/snapshot?Profile_%CHANNEL%",
+      "ptz": {
+        "type": "onvif",
+        "up": "ONVIF:ContinuousMove(0, 0.5, 0)",
+        "down": "ONVIF:ContinuousMove(0, -0.5, 0)",
+        "left": "ONVIF:ContinuousMove(-0.5, 0, 0)",
+        "right": "ONVIF:ContinuousMove(0.5, 0, 0)",
+        "zoomIn": "ONVIF:ContinuousMove(0, 0, 0.5)",
+        "zoomOut": "ONVIF:ContinuousMove(0, 0, -0.5)",
+        "stop": "ONVIF:Stop",
+        "presetRecall": "ONVIF:GotoPreset(%PRESETNO%)",
+        "presetSet": "ONVIF:SetPreset(%PRESETNO%)"
+      },
+      "notes": "Auto-discovers stream URIs and PTZ tokens via ONVIF GetProfiles / GetStreamUri."
+    },
+    {
+      "id": "Generic:RTSP",
+      "vendor": "Generic",
+      "model": "RTSP H.264/H.265",
+      "category": "Standard",
+      "recommendedProtocol": "rtsp_tcp",
+      "authType": "digest",
+      "defaultPorts": {
+        "rtsp": 554,
+        "http": 80,
+        "https": 443
+      },
+      "defaultChannel": "1",
+      "mainStreamPath": "/stream%CHANNEL%",
+      "subStreamPath": "/stream%CHANNEL%_sub",
+      "snapshotPath": "/snapshot.jpg",
+      "notes": "Base RTSP template supporting %USERNAME%, %PASSWORD%, and %CHANNEL%."
+    },
+    {
+      "id": "Generic:MJPEG",
+      "vendor": "Generic",
+      "model": "HTTP MJPEG / Snapshot",
+      "category": "Standard",
+      "recommendedProtocol": "mjpeg",
+      "authType": "basic",
+      "defaultPorts": {
+        "http": 80,
+        "https": 443
+      },
+      "defaultChannel": "1",
+      "mjpegPath": "/videostream.cgi?user=%USERNAME%&pwd=%PASSWORD%",
+      "snapshotPath": "/snapshot.cgi?user=%USERNAME%&pwd=%PASSWORD%",
+      "notes": "Generic HTTP server-push MJPEG and JPEG polling camera."
+    },
+    {
+      "id": "Axis:VAPIX",
+      "vendor": "Axis",
+      "model": "VAPIX Network Camera",
+      "category": "Camera",
+      "recommendedProtocol": "rtsp_tcp",
+      "authType": "digest",
+      "defaultPorts": {
+        "rtsp": 554,
+        "http": 80,
+        "https": 443,
+        "onvif": 80
+      },
+      "defaultChannel": "1",
+      "mainStreamPath": "/axis-media/media.amp?videocodec=h264&camera=%CHANNEL%",
+      "subStreamPath": "/axis-media/media.amp?videocodec=h264&resolution=640x360&camera=%CHANNEL%",
+      "mjpegPath": "/axis-cgi/mjpg/video.cgi?camera=%CHANNEL%",
+      "snapshotPath": "/axis-cgi/jpg/image.cgi?camera=%CHANNEL%",
+      "ptz": {
+        "type": "http_get",
+        "up": "/axis-cgi/com/ptz.cgi?camera=%CHANNEL%&move=up",
+        "down": "/axis-cgi/com/ptz.cgi?camera=%CHANNEL%&move=down",
+        "left": "/axis-cgi/com/ptz.cgi?camera=%CHANNEL%&move=left",
+        "right": "/axis-cgi/com/ptz.cgi?camera=%CHANNEL%&move=right",
+        "zoomIn": "/axis-cgi/com/ptz.cgi?camera=%CHANNEL%&rzoom=500",
+        "zoomOut": "/axis-cgi/com/ptz.cgi?camera=%CHANNEL%&rzoom=-500",
+        "home": "/axis-cgi/com/ptz.cgi?camera=%CHANNEL%&move=home",
+        "presetRecall": "/axis-cgi/com/ptz.cgi?camera=%CHANNEL%&gotoserverpresetno=%PRESETNO%",
+        "presetSet": "/axis-cgi/com/ptz.cgi?camera=%CHANNEL%&setserverpresetno=%PRESETNO%"
+      }
+    },
+    {
+      "id": "Hikvision:ISAPI",
+      "vendor": "Hikvision",
+      "model": "DS-2CD / ISAPI IP Camera",
+      "category": "Camera",
+      "recommendedProtocol": "rtsp_tcp",
+      "authType": "digest",
+      "defaultPorts": {
+        "rtsp": 554,
+        "http": 80,
+        "https": 443,
+        "onvif": 80
+      },
+      "defaultChannel": "1",
+      "mainStreamPath": "/Streaming/Channels/%CHANNEL%01",
+      "subStreamPath": "/Streaming/Channels/%CHANNEL%02",
+      "snapshotPath": "/ISAPI/Streaming/channels/%CHANNEL%01/picture",
+      "ptz": {
+        "type": "http_put_xml",
+        "up": "/ISAPI/PTZCtrl/channels/%CHANNEL%/continuous?pan=0&tilt=60",
+        "down": "/ISAPI/PTZCtrl/channels/%CHANNEL%/continuous?pan=0&tilt=-60",
+        "left": "/ISAPI/PTZCtrl/channels/%CHANNEL%/continuous?pan=-60&tilt=0",
+        "right": "/ISAPI/PTZCtrl/channels/%CHANNEL%/continuous?pan=60&tilt=0",
+        "zoomIn": "/ISAPI/PTZCtrl/channels/%CHANNEL%/continuous?zoom=60",
+        "zoomOut": "/ISAPI/PTZCtrl/channels/%CHANNEL%/continuous?zoom=-60",
+        "stop": "/ISAPI/PTZCtrl/channels/%CHANNEL%/continuous?pan=0&tilt=0&zoom=0",
+        "presetRecall": "/ISAPI/PTZCtrl/channels/%CHANNEL%/presets/%PRESETNO%/goto",
+        "presetSet": "/ISAPI/PTZCtrl/channels/%CHANNEL%/presets/%PRESETNO%"
+      }
+    },
+    {
+      "id": "Hikvision:NVR",
+      "vendor": "Hikvision",
+      "model": "DS-76xx / DS-77xx NVR",
+      "category": "NVR",
+      "basedOn": "Hikvision:ISAPI",
+      "defaultChannel": "1",
+      "notes": "Inherits Hikvision ISAPI paths; set %CHANNEL% to NVR channel index (1..64)."
+    },
+    {
+      "id": "Annke:IPC",
+      "vendor": "Annke",
+      "model": "C500 / C800 / I51 / I91",
+      "category": "Camera",
+      "basedOn": "Hikvision:ISAPI",
+      "notes": "Annke OEM Hikvision firmware using ISAPI /Streaming/Channels paths."
+    },
+    {
+      "id": "Ezviz:LocalRTSP",
+      "vendor": "EZVIZ",
+      "model": "C3W / C6N / C8C (Local LAN RTSP)",
+      "category": "Camera",
+      "basedOn": "Hikvision:ISAPI",
+      "mainStreamPath": "/h264_stream",
+      "subStreamPath": "/h264_stream_sub",
+      "notes": "Uses verification code as %PASSWORD% when local RTSP is enabled in the EZVIZ app."
+    },
+    {
+      "id": "Dahua:IPC",
+      "vendor": "Dahua",
+      "model": "IPC-HDW / IPC-HFW Series",
+      "category": "Camera",
+      "recommendedProtocol": "rtsp_tcp",
+      "authType": "digest",
+      "defaultPorts": {
+        "rtsp": 554,
+        "http": 80,
+        "https": 443,
+        "onvif": 80
+      },
+      "defaultChannel": "1",
+      "mainStreamPath": "/cam/realmonitor?channel=%CHANNEL%&subtype=0",
+      "subStreamPath": "/cam/realmonitor?channel=%CHANNEL%&subtype=1",
+      "mjpegPath": "/cgi-bin/mjpg/video.cgi?channel=%CHANNEL%&subtype=1",
+      "snapshotPath": "/cgi-bin/snapshot.cgi?channel=%CHANNEL%",
+      "ptz": {
+        "type": "http_get",
+        "up": "/cgi-bin/ptz.cgi?action=start&channel=%CHANNEL%&code=Up&arg1=0&arg2=4&arg3=0",
+        "down": "/cgi-bin/ptz.cgi?action=start&channel=%CHANNEL%&code=Down&arg1=0&arg2=4&arg3=0",
+        "left": "/cgi-bin/ptz.cgi?action=start&channel=%CHANNEL%&code=Left&arg1=0&arg2=4&arg3=0",
+        "right": "/cgi-bin/ptz.cgi?action=start&channel=%CHANNEL%&code=Right&arg1=0&arg2=4&arg3=0",
+        "zoomIn": "/cgi-bin/ptz.cgi?action=start&channel=%CHANNEL%&code=ZoomTele&arg1=0&arg2=4&arg3=0",
+        "zoomOut": "/cgi-bin/ptz.cgi?action=start&channel=%CHANNEL%&code=ZoomWide&arg1=0&arg2=4&arg3=0",
+        "stop": "/cgi-bin/ptz.cgi?action=stop&channel=%CHANNEL%&code=Up&arg1=0&arg2=0&arg3=0",
+        "presetRecall": "/cgi-bin/ptz.cgi?action=start&channel=%CHANNEL%&code=GotoPreset&arg1=0&arg2=%PRESETNO%&arg3=0",
+        "presetSet": "/cgi-bin/ptz.cgi?action=start&channel=%CHANNEL%&code=SetPreset&arg1=0&arg2=%PRESETNO%&arg3=0"
+      }
+    },
+    {
+      "id": "Amcrest:IPC",
+      "vendor": "Amcrest",
+      "model": "IP4M / IP5M / IP8M / Ash",
+      "category": "Camera",
+      "basedOn": "Dahua:IPC",
+      "notes": "Amcrest cameras share Dahua CGI/RTSP endpoints with digest authentication."
+    },
+    {
+      "id": "Lorex:IPC",
+      "vendor": "Lorex",
+      "model": "LNB / LNE / N841 Series",
+      "category": "Camera",
+      "basedOn": "Dahua:IPC",
+      "notes": "Lorex IP cameras and NVRs built on Dahua realmonitor RTSP paths."
+    },
+    {
+      "id": "Reolink:IPC",
+      "vendor": "Reolink",
+      "model": "RLC-510A / 810A / E1 / TrackMix",
+      "category": "Camera",
+      "recommendedProtocol": "rtsp_tcp",
+      "authType": "digest",
+      "defaultPorts": {
+        "rtsp": 554,
+        "http": 80,
+        "https": 443,
+        "onvif": 8000
+      },
+      "defaultChannel": "01",
+      "mainStreamPath": "/h264Preview_%CHANNEL%_main",
+      "subStreamPath": "/h264Preview_%CHANNEL%_sub",
+      "snapshotPath": "/cgi-bin/api.cgi?cmd=Snap&channel=0&rs=1&user=%USERNAME%&password=%PASSWORD%",
+      "ptz": {
+        "type": "http_post_json",
+        "up": "/api.cgi?cmd=PtzCtrl&user=%USERNAME%&password=%PASSWORD%",
+        "down": "/api.cgi?cmd=PtzCtrl&user=%USERNAME%&password=%PASSWORD%",
+        "left": "/api.cgi?cmd=PtzCtrl&user=%USERNAME%&password=%PASSWORD%",
+        "right": "/api.cgi?cmd=PtzCtrl&user=%USERNAME%&password=%PASSWORD%",
+        "presetRecall": "/api.cgi?cmd=PtzCtrl&op=ToPos&id=%PRESETNO%&user=%USERNAME%&password=%PASSWORD%",
+        "presetSet": "/api.cgi?cmd=SetPtzPreset&id=%PRESETNO%&user=%USERNAME%&password=%PASSWORD%"
+      },
+      "notes": "For 4K H.265 models, /h265Preview_%CHANNEL%_main is also available when RTSP is enabled in Network > Advanced."
+    },
+    {
+      "id": "Reolink:NVR",
+      "vendor": "Reolink",
+      "model": "RLN8-410 / RLN16-410 NVR",
+      "category": "NVR",
+      "basedOn": "Reolink:IPC",
+      "defaultChannel": "01",
+      "notes": "Set %CHANNEL% to 01..16 (zero-padded) for each NVR channel."
+    },
+    {
+      "id": "TPLink:Tapo",
+      "vendor": "TP-Link",
+      "model": "Tapo C110 / C200 / C210 / C310 / C500",
+      "category": "Camera",
+      "recommendedProtocol": "rtsp_tcp",
+      "authType": "digest",
+      "defaultPorts": {
+        "rtsp": 554,
+        "onvif": 2020
+      },
+      "defaultChannel": "1",
+      "mainStreamPath": "/stream1",
+      "subStreamPath": "/stream2",
+      "ptz": {
+        "type": "onvif",
+        "up": "ONVIF:ContinuousMove(0, 0.5, 0)",
+        "down": "ONVIF:ContinuousMove(0, -0.5, 0)",
+        "left": "ONVIF:ContinuousMove(-0.5, 0, 0)",
+        "right": "ONVIF:ContinuousMove(0.5, 0, 0)",
+        "stop": "ONVIF:Stop",
+        "presetRecall": "ONVIF:GotoPreset(%PRESETNO%)",
+        "presetSet": "ONVIF:SetPreset(%PRESETNO%)"
+      },
+      "notes": "Enable Camera Account in Tapo app (Advanced Settings) and use that %USERNAME%/%PASSWORD%."
+    },
+    {
+      "id": "Ubiquiti:UniFiProtect",
+      "vendor": "Ubiquiti",
+      "model": "UniFi Protect G3 / G4 / G5",
+      "category": "NVR",
+      "recommendedProtocol": "rtsp_tcp",
+      "authType": "none",
+      "defaultPorts": {
+        "rtsp": 7447,
+        "https": 7441
+      },
+      "defaultChannel": "0",
+      "mainStreamPath": "/%CHANNEL%",
+      "subStreamPath": "/%CHANNEL%?enableSrtp=false",
+      "snapshotPath": "/snap.jpeg",
+      "notes": "Copy the stream alias token from UniFi Protect Settings > Advanced > RTSP into %CHANNEL% (port 7447 for RTSP or 7441 for RTSPS)."
+    },
+    {
+      "id": "Foscam:HD",
+      "vendor": "Foscam",
+      "model": "FI98xx / FI99xx / R2 / R4 / C2",
+      "category": "Camera",
+      "recommendedProtocol": "rtsp_tcp",
+      "authType": "basic",
+      "defaultPorts": {
+        "rtsp": 554,
+        "http": 88,
+        "https": 443,
+        "onvif": 888
+      },
+      "defaultChannel": "1",
+      "mainStreamPath": "/videoMain",
+      "subStreamPath": "/videoSub",
+      "mjpegPath": "/cgi-bin/CGIStream.cgi?cmd=GetMJStream&usr=%USERNAME%&pwd=%PASSWORD%",
+      "snapshotPath": "/cgi-bin/CGIProxy.fcgi?cmd=snapPicture2&usr=%USERNAME%&pwd=%PASSWORD%",
+      "ptz": {
+        "type": "http_get",
+        "up": "/cgi-bin/CGIProxy.fcgi?cmd=ptzMoveUp&usr=%USERNAME%&pwd=%PASSWORD%",
+        "down": "/cgi-bin/CGIProxy.fcgi?cmd=ptzMoveDown&usr=%USERNAME%&pwd=%PASSWORD%",
+        "left": "/cgi-bin/CGIProxy.fcgi?cmd=ptzMoveLeft&usr=%USERNAME%&pwd=%PASSWORD%",
+        "right": "/cgi-bin/CGIProxy.fcgi?cmd=ptzMoveRight&usr=%USERNAME%&pwd=%PASSWORD%",
+        "zoomIn": "/cgi-bin/CGIProxy.fcgi?cmd=zoomIn&usr=%USERNAME%&pwd=%PASSWORD%",
+        "zoomOut": "/cgi-bin/CGIProxy.fcgi?cmd=zoomOut&usr=%USERNAME%&pwd=%PASSWORD%",
+        "stop": "/cgi-bin/CGIProxy.fcgi?cmd=ptzStopRun&usr=%USERNAME%&pwd=%PASSWORD%",
+        "presetRecall": "/cgi-bin/CGIProxy.fcgi?cmd=ptzGotoPresetPoint&name=preset%PRESETNO%&usr=%USERNAME%&pwd=%PASSWORD%",
+        "presetSet": "/cgi-bin/CGIProxy.fcgi?cmd=ptzAddPresetPoint&name=preset%PRESETNO%&usr=%USERNAME%&pwd=%PASSWORD%"
+      }
+    },
+    {
+      "id": "Uniview:UNV",
+      "vendor": "Uniview",
+      "model": "IPC212x / IPC361x / NVR301",
+      "category": "Camera",
+      "recommendedProtocol": "rtsp_tcp",
+      "authType": "digest",
+      "defaultPorts": {
+        "rtsp": 554,
+        "http": 80,
+        "https": 443,
+        "onvif": 80
+      },
+      "defaultChannel": "1",
+      "mainStreamPath": "/unicast/c%CHANNEL%/s0/live",
+      "subStreamPath": "/unicast/c%CHANNEL%/s1/live",
+      "snapshotPath": "/LAPI/V1.0/Channels/%CHANNEL%/Media/Video/Streams/0/Snapshot",
+      "ptz": {
+        "type": "onvif",
+        "presetRecall": "ONVIF:GotoPreset(%PRESETNO%)",
+        "presetSet": "ONVIF:SetPreset(%PRESETNO%)"
+      }
+    },
+    {
+      "id": "Hanwha:Wisenet",
+      "vendor": "Hanwha Vision",
+      "model": "Wisenet Q / X / P Series",
+      "category": "Camera",
+      "recommendedProtocol": "rtsp_tcp",
+      "authType": "digest",
+      "defaultPorts": {
+        "rtsp": 554,
+        "http": 80,
+        "https": 443,
+        "onvif": 80
+      },
+      "defaultChannel": "1",
+      "mainStreamPath": "/profile2/media.smp",
+      "subStreamPath": "/profile3/media.smp",
+      "mjpegPath": "/stw-cgi/video.cgi?msubmenu=stream&action=view&Profile=1",
+      "snapshotPath": "/stw-cgi/video.cgi?msubmenu=snapshot&action=view",
+      "ptz": {
+        "type": "http_get",
+        "up": "/stw-cgi/ptzcontrol.cgi?msubmenu=continuous&action=control&Tilt=50",
+        "down": "/stw-cgi/ptzcontrol.cgi?msubmenu=continuous&action=control&Tilt=-50",
+        "left": "/stw-cgi/ptzcontrol.cgi?msubmenu=continuous&action=control&Pan=-50",
+        "right": "/stw-cgi/ptzcontrol.cgi?msubmenu=continuous&action=control&Pan=50",
+        "zoomIn": "/stw-cgi/ptzcontrol.cgi?msubmenu=continuous&action=control&Zoom=50",
+        "zoomOut": "/stw-cgi/ptzcontrol.cgi?msubmenu=continuous&action=control&Zoom=-50",
+        "stop": "/stw-cgi/ptzcontrol.cgi?msubmenu=continuous&action=control&Pan=0&Tilt=0&Zoom=0",
+        "presetRecall": "/stw-cgi/ptzcontrol.cgi?msubmenu=preset&action=control&Preset=%PRESETNO%",
+        "presetSet": "/stw-cgi/ptzcontrol.cgi?msubmenu=preset&action=set&Preset=%PRESETNO%"
+      }
+    },
+    {
+      "id": "Vivotek:NetworkCamera",
+      "vendor": "Vivotek",
+      "model": "FD / IB / IP / SD Series",
+      "category": "Camera",
+      "recommendedProtocol": "rtsp_tcp",
+      "authType": "digest",
+      "defaultPorts": {
+        "rtsp": 554,
+        "http": 80,
+        "https": 443,
+        "onvif": 80
+      },
+      "defaultChannel": "1",
+      "mainStreamPath": "/live.sdp",
+      "subStreamPath": "/live2.sdp",
+      "mjpegPath": "/video.mjpg",
+      "snapshotPath": "/cgi-bin/viewer/video.jpg?channel=%CHANNEL%",
+      "ptz": {
+        "type": "http_get",
+        "up": "/cgi-bin/camctrl/camctrl.cgi?move=up",
+        "down": "/cgi-bin/camctrl/camctrl.cgi?move=down",
+        "left": "/cgi-bin/camctrl/camctrl.cgi?move=left",
+        "right": "/cgi-bin/camctrl/camctrl.cgi?move=right",
+        "zoomIn": "/cgi-bin/camctrl/camctrl.cgi?zoom=tele",
+        "zoomOut": "/cgi-bin/camctrl/camctrl.cgi?zoom=wide",
+        "home": "/cgi-bin/camctrl/camctrl.cgi?move=home",
+        "presetRecall": "/cgi-bin/camctrl/recall.cgi?recall=%PRESETNO%",
+        "presetSet": "/cgi-bin/camctrl/preset.cgi?addpos=%PRESETNO%"
+      }
+    },
+    {
+      "id": "Bosch:Flexidome",
+      "vendor": "Bosch",
+      "model": "FLEXIDOME / DINION / AUTODOME",
+      "category": "Camera",
+      "recommendedProtocol": "rtsp_tcp",
+      "authType": "digest",
+      "defaultPorts": {
+        "rtsp": 554,
+        "http": 80,
+        "https": 443,
+        "onvif": 80
+      },
+      "defaultChannel": "1",
+      "mainStreamPath": "/rtsp_tunnel?h26x=4&line=%CHANNEL%&inst=1",
+      "subStreamPath": "/rtsp_tunnel?h26x=4&line=%CHANNEL%&inst=2",
+      "snapshotPath": "/snap.jpg?JpegCam=%CHANNEL%",
+      "ptz": {
+        "type": "onvif",
+        "presetRecall": "ONVIF:GotoPreset(%PRESETNO%)",
+        "presetSet": "ONVIF:SetPreset(%PRESETNO%)"
+      }
+    },
+    {
+      "id": "Sony:SNC",
+      "vendor": "Sony",
+      "model": "SNC-CH / SNC-DH / SNC-VB / SNC-EM",
+      "category": "Camera",
+      "recommendedProtocol": "rtsp_tcp",
+      "authType": "basic",
+      "defaultPorts": {
+        "rtsp": 554,
+        "http": 80,
+        "https": 443,
+        "onvif": 80
+      },
+      "defaultChannel": "1",
+      "mainStreamPath": "/media/video1",
+      "subStreamPath": "/media/video2",
+      "mjpegPath": "/image",
+      "snapshotPath": "/oneshotimage%CHANNEL%",
+      "ptz": {
+        "type": "http_get",
+        "up": "/command/ptzf.cgi?relative=0805",
+        "down": "/command/ptzf.cgi?relative=0205",
+        "left": "/command/ptzf.cgi?relative=0405",
+        "right": "/command/ptzf.cgi?relative=0605",
+        "zoomIn": "/command/ptzf.cgi?relative=1005",
+        "zoomOut": "/command/ptzf.cgi?relative=1105",
+        "presetRecall": "/command/presetposition.cgi?PresetCall=%PRESETNO%",
+        "presetSet": "/command/presetposition.cgi?PresetSet=%PRESETNO%,preset%PRESETNO%"
+      }
+    },
+    {
+      "id": "Panasonic:iPro",
+      "vendor": "Panasonic / i-PRO",
+      "model": "WV-S / WV-U / BB / BL Series",
+      "category": "Camera",
+      "recommendedProtocol": "rtsp_tcp",
+      "authType": "digest",
+      "defaultPorts": {
+        "rtsp": 554,
+        "http": 80,
+        "https": 443,
+        "onvif": 80
+      },
+      "defaultChannel": "1",
+      "mainStreamPath": "/MediaInput/h264/stream_1",
+      "subStreamPath": "/MediaInput/h264/stream_2",
+      "mjpegPath": "/cgi-bin/mjpeg?resolution=640x480",
+      "snapshotPath": "/cgi-bin/camera?resolution=1920x1080",
+      "ptz": {
+        "type": "http_get",
+        "up": "/cgi-bin/camctrl?tilt=up",
+        "down": "/cgi-bin/camctrl?tilt=down",
+        "left": "/cgi-bin/camctrl?pan=left",
+        "right": "/cgi-bin/camctrl?pan=right",
+        "zoomIn": "/cgi-bin/camctrl?zoom=tele",
+        "zoomOut": "/cgi-bin/camctrl?zoom=wide",
+        "presetRecall": "/cgi-bin/camctrl?preset=%PRESETNO%",
+        "presetSet": "/cgi-bin/camctrl?preset_set=%PRESETNO%"
+      }
+    },
+    {
+      "id": "Wyze:DockerWyzeBridge",
+      "vendor": "Wyze",
+      "model": "Wyze Cam v2/v3/Pan via Docker Wyze Bridge",
+      "category": "Bridge",
+      "basedOn": "Generic:RTSP",
+      "defaultPorts": {
+        "rtsp": 8554,
+        "http": 5000
+      },
+      "defaultChannel": "front-door",
+      "mainStreamPath": "/%CHANNEL%",
+      "subStreamPath": "/%CHANNEL%-sub",
+      "snapshotPath": "/snapshot/%CHANNEL%.jpg",
+      "notes": "Use the camera slug in docker-wyze-bridge for %CHANNEL%."
+    },
+    {
+      "id": "Frigate:go2rtc",
+      "vendor": "Frigate NVR",
+      "model": "Frigate + go2rtc Restream",
+      "category": "NVR",
+      "basedOn": "Generic:RTSP",
+      "defaultPorts": {
+        "rtsp": 8554,
+        "http": 5000,
+        "https": 8971
+      },
+      "defaultChannel": "front_yard",
+      "mainStreamPath": "/%CHANNEL%",
+      "subStreamPath": "/%CHANNEL%_sub",
+      "snapshotPath": "/api/%CHANNEL%/latest.jpg",
+      "notes": "Set %CHANNEL% to the camera name configured in Frigate config.yml; RTSP restream defaults to port 8554."
+    },
+    {
+      "id": "Synology:SurveillanceStation",
+      "vendor": "Synology",
+      "model": "Surveillance Station (DSM 7)",
+      "category": "NVR",
+      "recommendedProtocol": "rtsp_tcp",
+      "authType": "basic",
+      "defaultPorts": {
+        "rtsp": 554,
+        "http": 5000,
+        "https": 5001
+      },
+      "defaultChannel": "1",
+      "mainStreamPath": "/Sms=%CHANNEL%.unicast",
+      "subStreamPath": "/Sms=%CHANNEL%.multicast",
+      "snapshotPath": "/webapi/entry.cgi?api=SYNO.SurveillanceStation.Camera&method=GetSnapshot&version=9&id=%CHANNEL%",
+      "ptz": {
+        "type": "http_get",
+        "up": "/webapi/entry.cgi?api=SYNO.SurveillanceStation.PTZ&method=Move&version=5&cameraId=%CHANNEL%&direction=up",
+        "down": "/webapi/entry.cgi?api=SYNO.SurveillanceStation.PTZ&method=Move&version=5&cameraId=%CHANNEL%&direction=down",
+        "left": "/webapi/entry.cgi?api=SYNO.SurveillanceStation.PTZ&method=Move&version=5&cameraId=%CHANNEL%&direction=left",
+        "right": "/webapi/entry.cgi?api=SYNO.SurveillanceStation.PTZ&method=Move&version=5&cameraId=%CHANNEL%&direction=right",
+        "zoomIn": "/webapi/entry.cgi?api=SYNO.SurveillanceStation.PTZ&method=Zoom&version=5&cameraId=%CHANNEL%&control=in",
+        "zoomOut": "/webapi/entry.cgi?api=SYNO.SurveillanceStation.PTZ&method=Zoom&version=5&cameraId=%CHANNEL%&control=out",
+        "presetRecall": "/webapi/entry.cgi?api=SYNO.SurveillanceStation.PTZ&method=GoPreset&version=5&cameraId=%CHANNEL%&presetId=%PRESETNO%"
+      },
+      "notes": "Enable RTSP Stream Path in Synology Surveillance Station > IP Camera > Share Stream Path."
+    },
+    {
+      "id": "BlueIris:Server",
+      "vendor": "Blue Iris",
+      "model": "Blue Iris v5/v6 NVR",
+      "category": "NVR",
+      "recommendedProtocol": "rtsp_tcp",
+      "authType": "basic",
+      "defaultPorts": {
+        "rtsp": 81,
+        "http": 81,
+        "https": 443
+      },
+      "defaultChannel": "Cam1",
+      "mainStreamPath": "/%CHANNEL%",
+      "subStreamPath": "/%CHANNEL%?sub",
+      "mjpegPath": "/mjpg/%CHANNEL%/video.mjpg",
+      "snapshotPath": "/image/%CHANNEL%",
+      "ptz": {
+        "type": "http_get",
+        "up": "/cam/%CHANNEL%/pos=2",
+        "down": "/cam/%CHANNEL%/pos=3",
+        "left": "/cam/%CHANNEL%/pos=0",
+        "right": "/cam/%CHANNEL%/pos=1",
+        "zoomIn": "/cam/%CHANNEL%/pos=4",
+        "zoomOut": "/cam/%CHANNEL%/pos=5",
+        "presetRecall": "/cam/%CHANNEL%/pos=%PRESETNO%"
+      },
+      "notes": "Set %CHANNEL% to the camera short name defined in Blue Iris."
+    },
+    {
+      "id": "Scrypted:NVR",
+      "vendor": "Scrypted",
+      "model": "Scrypted NVR / Rebroadcast",
+      "category": "NVR",
+      "basedOn": "Generic:RTSP",
+      "defaultPorts": {
+        "rtsp": 554,
+        "https": 10443
+      },
+      "defaultChannel": "camera-id",
+      "mainStreamPath": "/%CHANNEL%",
+      "subStreamPath": "/%CHANNEL%-low",
+      "snapshotPath": "/endpoint/@scrypted/nvr/public/snapshot/%CHANNEL%.jpg",
+      "notes": "Copy the Rebroadcast RTSP path token from Scrypted Camera > Streams into %CHANNEL%."
+    },
+    {
+      "id": "iSpyConnect:AgentDVR",
+      "vendor": "iSpyConnect",
+      "model": "Agent DVR",
+      "category": "NVR",
+      "recommendedProtocol": "rtsp_tcp",
+      "authType": "basic",
+      "defaultPorts": {
+        "rtsp": 8554,
+        "http": 8090,
+        "https": 443
+      },
+      "defaultChannel": "1",
+      "mainStreamPath": "/live_%CHANNEL%",
+      "subStreamPath": "/live_%CHANNEL%_sub",
+      "mjpegPath": "/video.mjpg?oid=%CHANNEL%",
+      "snapshotPath": "/grab.jpg?oid=%CHANNEL%",
+      "ptz": {
+        "type": "http_get",
+        "up": "/command.cgi?oid=%CHANNEL%&cmd=ptz_up",
+        "down": "/command.cgi?oid=%CHANNEL%&cmd=ptz_down",
+        "left": "/command.cgi?oid=%CHANNEL%&cmd=ptz_left",
+        "right": "/command.cgi?oid=%CHANNEL%&cmd=ptz_right",
+        "zoomIn": "/command.cgi?oid=%CHANNEL%&cmd=ptz_zoomin",
+        "zoomOut": "/command.cgi?oid=%CHANNEL%&cmd=ptz_zoomout",
+        "presetRecall": "/command.cgi?oid=%CHANNEL%&cmd=ptz_preset&preset=%PRESETNO%"
+      }
+    },
+    {
+      "id": "Demo:PublicStream",
+      "vendor": "Demo",
+      "model": "Public Sample RTSP / HLS Stream",
+      "category": "Demo",
+      "recommendedProtocol": "rtsp_tcp",
+      "authType": "none",
+      "defaultPorts": {
+        "rtsp": 554,
+        "http": 80,
+        "https": 443
+      },
+      "defaultChannel": "1",
+      "mainStreamPath": "/live/ch00_%CHANNEL%",
+      "subStreamPath": "/live/ch01_%CHANNEL%",
+      "notes": "Template for testing public demo RTSP or HLS feeds without authentication."
+    }
+  ]
+}

@@ -1,0 +1,91 @@
+name: iOS CI
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+    branches: [main, master]
+  workflow_dispatch:
+
+jobs:
+  build:
+    name: Build iOS App & Packages
+    runs-on: macos-15
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Select Xcode
+        run: |
+          XCODE_APP=$(ls -d /Applications/Xcode_*.app /Applications/Xcode.app 2>/dev/null | sort -V | tail -n 1)
+          if [ -n "$XCODE_APP" ]; then
+            sudo xcode-select -s "$XCODE_APP/Contents/Developer"
+          fi
+          xcodebuild -version
+          swift --version
+
+      - name: Run Swift Package tests (iOS Simulator)
+        run: |
+          set -o pipefail
+          SIM_ID=$(xcrun simctl list devices available iPhone -j | python3 -c "import sys, json; devs = [d for r in json.load(sys.stdin)['devices'].values() for d in r if d.get('isAvailable')]; print(devs[-1]['udid'] if devs else '')")
+          if [ -z "$SIM_ID" ]; then
+            echo "No available iPhone simulator found"
+            exit 1
+          fi
+          for scheme in IPCamsCore IPCamsNetwork IPCamsMedia IPCamsAnalytics; do
+            echo "Testing $scheme on simulator $SIM_ID..."
+            xcodebuild test \
+              -scheme "$scheme" \
+              -destination "platform=iOS Simulator,id=$SIM_ID" \
+              CODE_SIGNING_ALLOWED=NO
+          done
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Generate Xcode project
+        run: xcodegen generate
+
+      - name: Build IPCams (iOS Simulator)
+        run: |
+          set -o pipefail
+          xcodebuild build \
+            -project IPCams.xcodeproj \
+            -scheme IPCams \
+            -destination 'generic/platform=iOS Simulator' \
+            -configuration Debug \
+            CODE_SIGNING_ALLOWED=NO
+
+      - name: Build IPCams Unsigned IPA (iOS Device Release)
+        run: |
+          set -o pipefail
+          xcodebuild build \
+            -project IPCams.xcodeproj \
+            -scheme IPCams \
+            -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -configuration Release \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY=""
+
+          APP_PATH="build/Build/Products/Release-iphoneos/IPCams.app"
+          if [ ! -d "$APP_PATH" ]; then
+            echo "Expected app bundle not found at $APP_PATH"
+            exit 1
+          fi
+
+          rm -rf build/ipa_staging IPCams-unsigned.ipa
+          mkdir -p build/ipa_staging/Payload
+          cp -R "$APP_PATH" build/ipa_staging/Payload/IPCams.app
+          (cd build/ipa_staging && zip -r -y ../../IPCams-unsigned.ipa Payload)
+          ls -lh IPCams-unsigned.ipa
+
+      - name: Upload Unsigned IPA Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: IPCams-unsigned.ipa
+          path: IPCams-unsigned.ipa
+          retention-days: 30
