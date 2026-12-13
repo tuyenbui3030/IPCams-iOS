@@ -101,7 +101,7 @@ public struct AIDetectionResult: Identifiable, Codable, Sendable, Equatable, Has
     public let cameraID: UUID
     public let kind: EventKind
     public let confidence: Double
-    public let boundingBox: NormalizedRect
+    public let boundingBox: IPCamsCore.NormalizedRect
     public let label: String
     public let timestamp: Date
 
@@ -110,7 +110,7 @@ public struct AIDetectionResult: Identifiable, Codable, Sendable, Equatable, Has
         cameraID: UUID,
         kind: EventKind,
         confidence: Double,
-        boundingBox: NormalizedRect,
+        boundingBox: IPCamsCore.NormalizedRect,
         label: String,
         timestamp: Date = Date()
     ) {
@@ -236,7 +236,7 @@ public protocol AIInferenceBackend: Sendable {
     func detect(
         in frame: DecodedVideoFrame,
         settings: AISettings,
-        regionOfInterest: NormalizedRect?,
+        regionOfInterest: IPCamsCore.NormalizedRect?,
         customModel: CustomCoreMLDetectorModel?,
         evaluationDate: Date
     ) async throws -> [AIDetectionResult]
@@ -249,7 +249,7 @@ public struct AppleVisionInferenceBackend: AIInferenceBackend, Sendable {
     public func detect(
         in frame: DecodedVideoFrame,
         settings: AISettings,
-        regionOfInterest: NormalizedRect?,
+        regionOfInterest: IPCamsCore.NormalizedRect?,
         customModel: CustomCoreMLDetectorModel?,
         evaluationDate: Date
     ) async throws -> [AIDetectionResult] {
@@ -535,7 +535,7 @@ public actor OnDeviceAIDetector {
     ///   - now: Optional evaluation timestamp override (defaults to `frame.receivedAt`).
     public func process(
         frame: DecodedVideoFrame,
-        motionROI: NormalizedRect? = nil,
+        motionROI: IPCamsCore.NormalizedRect? = nil,
         overrideSettings: AISettings? = nil,
         now: Date? = nil
     ) async throws -> [AIDetectionResult] {
@@ -557,7 +557,7 @@ public actor OnDeviceAIDetector {
             return []
         }
 
-        let effectiveROI: NormalizedRect?
+        let effectiveROI: IPCamsCore.NormalizedRect?
         if let roi = motionROI, roi.clamped.area > 0 {
             effectiveROI = roi.clamped
         } else {
@@ -581,7 +581,7 @@ public actor OnDeviceAIDetector {
 
     #if canImport(CoreGraphics)
     /// Converts top-left origin `NormalizedRect` to Vision's bottom-left origin `CGRect`.
-    public static func visionRegionOfInterest(from rect: NormalizedRect?) -> CGRect {
+    public static func visionRegionOfInterest(from rect: IPCamsCore.NormalizedRect?) -> CGRect {
         guard let rect else {
             return CGRect(x: 0, y: 0, width: 1, height: 1)
         }
@@ -598,12 +598,12 @@ public actor OnDeviceAIDetector {
     }
 
     /// Converts Vision's bottom-left origin `CGRect` to top-left origin `NormalizedRect`.
-    public static func normalizedRect(fromVisionBox box: CGRect) -> NormalizedRect {
+    public static func normalizedRect(fromVisionBox box: CGRect) -> IPCamsCore.NormalizedRect {
         let x = Double(box.origin.x)
         let y = 1.0 - Double(box.origin.y + box.height)
         let width = Double(box.width)
         let height = Double(box.height)
-        return NormalizedRect(x: x, y: y, width: width, height: height).clamped
+        return IPCamsCore.NormalizedRect(x: x, y: y, width: width, height: height).clamped
     }
     #endif
 }
