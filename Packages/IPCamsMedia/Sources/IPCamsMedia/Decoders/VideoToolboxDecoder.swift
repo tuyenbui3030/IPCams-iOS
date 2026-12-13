@@ -181,11 +181,11 @@ public final class VideoToolboxDecoder: @unchecked Sendable {
         let box = OutputBox()
         var infoFlags = VTDecodeInfoFlags()
 
-        let decodeStatus = VTDecompressionSessionDecodeFrameWithOutputHandler(
+        let decodeStatus = VTDecompressionSessionDecodeFrame(
             activeSession,
-            sampleBuffer,
-            [],
-            &infoFlags
+            sampleBuffer: sampleBuffer,
+            flags: [],
+            infoFlagsOut: &infoFlags
         ) { status, _, imageBuffer, presentationTimeStamp, _ in
             box.status = status
             guard status == noErr, let pixelBuffer = imageBuffer else { return }
