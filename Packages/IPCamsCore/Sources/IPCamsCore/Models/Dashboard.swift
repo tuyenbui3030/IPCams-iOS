@@ -201,6 +201,107 @@ public enum GridLayout: String, Codable, Sendable, CaseIterable, Hashable {
         }
     }
 
+    /// Unit-normalized `(0...1)` cell rectangles ordered from top-left to bottom-right.
+    /// When `isPortrait` is `true`, wide or side-by-side layouts transpose/reflow for vertical screens.
+    public func normalizedCellRects(isPortrait: Bool) -> [NormalizedRect] {
+        guard isPortrait else { return normalizedCellRects }
+
+        switch self {
+        case .twoHorizontal, .grid2x3, .grid2x4, .grid2x5, .grid3x4, .grid3x5, .grid3x6:
+            let portraitCols = rows
+            let portraitRows = columns
+            var rects: [NormalizedRect] = []
+            rects.reserveCapacity(portraitCols * portraitRows)
+            for row in 0..<portraitRows {
+                for col in 0..<portraitCols {
+                    rects.append(
+                        gridCell(col: col, row: row, colSpan: 1, rowSpan: 1, cols: portraitCols, rows: portraitRows)
+                    )
+                }
+            }
+            return rects
+
+        case .oneBigFourSmall:
+            return [
+                NormalizedRect(x: 0.0, y: 0.0, width: 1.0, height: 0.5),
+                NormalizedRect(x: 0.0, y: 0.5, width: 0.5, height: 0.25),
+                NormalizedRect(x: 0.5, y: 0.5, width: 0.5, height: 0.25),
+                NormalizedRect(x: 0.0, y: 0.75, width: 0.5, height: 0.25),
+                NormalizedRect(x: 0.5, y: 0.75, width: 0.5, height: 0.25)
+            ]
+
+        case .oneBigFiveSmall:
+            var rects: [NormalizedRect] = [
+                NormalizedRect(x: 0.0, y: 0.0, width: 1.0, height: 0.45),
+                NormalizedRect(x: 0.0, y: 0.45, width: 0.5, height: 0.275),
+                NormalizedRect(x: 0.5, y: 0.45, width: 0.5, height: 0.275)
+            ]
+            for col in 0..<3 {
+                let x = Double(col) / 3.0
+                let w = col == 2 ? (1.0 - x) : (1.0 / 3.0)
+                rects.append(NormalizedRect(x: x, y: 0.725, width: w, height: 0.275))
+            }
+            return rects
+
+        case .twoBigEightSmall:
+            var rects: [NormalizedRect] = [
+                NormalizedRect(x: 0.0, y: 0.0, width: 0.5, height: 0.34),
+                NormalizedRect(x: 0.5, y: 0.0, width: 0.5, height: 0.34)
+            ]
+            for row in 0..<4 {
+                let y = 0.34 + Double(row) * 0.165
+                let h = row == 3 ? (1.0 - y) : 0.165
+                for col in 0..<2 {
+                    rects.append(NormalizedRect(x: Double(col) * 0.5, y: y, width: 0.5, height: h))
+                }
+            }
+            return rects
+
+        case .threeBigFourSmall:
+            return [
+                NormalizedRect(x: 0.0, y: 0.0, width: 1.0, height: 0.32),
+                NormalizedRect(x: 0.0, y: 0.32, width: 0.5, height: 0.32),
+                NormalizedRect(x: 0.5, y: 0.32, width: 0.5, height: 0.32),
+                NormalizedRect(x: 0.0, y: 0.64, width: 0.5, height: 0.18),
+                NormalizedRect(x: 0.5, y: 0.64, width: 0.5, height: 0.18),
+                NormalizedRect(x: 0.0, y: 0.82, width: 0.5, height: 0.18),
+                NormalizedRect(x: 0.5, y: 0.82, width: 0.5, height: 0.18)
+            ]
+
+        case .oneBigTwelveSmall:
+            var rects: [NormalizedRect] = [
+                NormalizedRect(x: 0.0, y: 0.0, width: 1.0, height: 0.32)
+            ]
+            for row in 0..<4 {
+                let y = 0.32 + Double(row) * 0.17
+                let h = row == 3 ? (1.0 - y) : 0.17
+                for col in 0..<3 {
+                    let x = Double(col) / 3.0
+                    let w = col == 2 ? (1.0 - x) : (1.0 / 3.0)
+                    rects.append(NormalizedRect(x: x, y: y, width: w, height: h))
+                }
+            }
+            return rects
+
+        default:
+            return normalizedCellRects
+        }
+    }
+
+    /// Preferred column count when packing 16:9 tiles in Portrait compact mode.
+    public func portraitColumnCount() -> Int {
+        switch self {
+        case .single, .twoVertical:
+            return 1
+        case .twoHorizontal, .three, .grid2x2, .grid2x3, .grid3x2, .grid2x4, .grid2x5, .oneBigFourSmall, .twoBigEightSmall:
+            return 2
+        case .grid3x3, .grid3x4, .grid3x5, .grid3x6, .oneBigFiveSmall, .threeBigFourSmall, .oneBigTwelveSmall:
+            return 3
+        case .grid4x4, .grid5x5:
+            return 4
+        }
+    }
+
     /// Computes cell rectangles inside a `NormalizedRect` container.
     public func cellRects(in bounds: NormalizedRect) -> [NormalizedRect] {
         normalizedCellRects.map { cell in
@@ -216,8 +317,18 @@ public enum GridLayout: String, Codable, Sendable, CaseIterable, Hashable {
     #if canImport(CoreGraphics)
     /// Computes cell rectangles inside a `CGRect` container with optional inter-cell spacing.
     public func cellRects(in bounds: CGRect, spacing: CGFloat = 0) -> [CGRect] {
+        Self.computeCGRects(from: normalizedCellRects, in: bounds, spacing: spacing)
+    }
+
+    /// Computes cell rectangles inside a `CGRect` container, optionally adapting to Portrait orientation.
+    public func cellRects(in bounds: CGRect, spacing: CGFloat = 0, adaptToOrientation: Bool) -> [CGRect] {
+        let isPortrait = adaptToOrientation && bounds.height > bounds.width
+        return Self.computeCGRects(from: normalizedCellRects(isPortrait: isPortrait), in: bounds, spacing: spacing)
+    }
+
+    private static func computeCGRects(from cells: [NormalizedRect], in bounds: CGRect, spacing: CGFloat) -> [CGRect] {
         let clampedSpacing = max(0, spacing)
-        return normalizedCellRects.map { cell in
+        return cells.map { cell in
             let rawX = bounds.minX + CGFloat(cell.x) * bounds.width
             let rawY = bounds.minY + CGFloat(cell.y) * bounds.height
             let rawW = CGFloat(cell.width) * bounds.width

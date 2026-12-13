@@ -20,6 +20,7 @@ struct IPCamsApp: App {
                     await container.reloadAll()
                     await container.seedScreenshotDemoIfNeeded()
                     applyIdleTimer(keepAwake: container.settings.keepScreenAwake)
+                    applyScreenshotLandscapeIfNeeded()
                 }
                 .onOpenURL { url in
                     container.handleOpenURL(url)
@@ -58,6 +59,19 @@ struct IPCamsApp: App {
         UIApplication.shared.isIdleTimerDisabled = keepAwake
         #endif
     }
+
+    private func applyScreenshotLandscapeIfNeeded() {
+        #if canImport(UIKit)
+        guard ProcessInfo.processInfo.arguments.contains("--screenshot-landscape") else { return }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
+            for scene in UIApplication.shared.connectedScenes {
+                guard let windowScene = scene as? UIWindowScene else { continue }
+                let preferences = UIWindowScene.GeometryPreferences.iOS(interfaceOrientations: .landscapeRight)
+                windowScene.requestGeometryUpdate(preferences) { _ in }
+            }
+        }
+        #endif
+    }
 }
 
 // MARK: - Root Adaptive Navigation Shell
@@ -68,6 +82,7 @@ private struct RootShellView: View {
 
     @State private var isScreenDimmed = false
     @State private var lastInteractionAt = Date()
+    @State private var columnVisibility: NavigationSplitViewVisibility = .detailOnly
 
     private let idleCheckTimer = Timer.publish(every: 5, on: .main, in: .common).autoconnect()
 
@@ -130,6 +145,11 @@ private struct RootShellView: View {
         .onChange(of: container.selectedTab) { _, _ in
             registerUserActivity()
         }
+        .onChange(of: container.isLiveImmersiveMode) { _, immersive in
+            if immersive {
+                columnVisibility = .detailOnly
+            }
+        }
         .sheet(
             isPresented: Binding(
                 get: { container.pendingPairingURI != nil || container.presentTransferSheetForDemo },
@@ -179,7 +199,7 @@ private struct RootShellView: View {
     }
 
     private var iPadSplitView: some View {
-        NavigationSplitView {
+        NavigationSplitView(columnVisibility: $columnVisibility) {
             List(selection: Binding(
                 get: { container.selectedTab },
                 set: { if let tab = $0 { container.selectedTab = tab } }

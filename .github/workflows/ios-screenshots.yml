@@ -5,7 +5,7 @@ on:
 
 jobs:
   screenshots:
-    name: Capture iOS Simulator Screenshots
+    name: Capture iPhone & iPad Simulator Screenshots
     runs-on: macos-15
 
     steps:
@@ -29,9 +29,9 @@ jobs:
           xcodegen generate
           grep -q UILaunchScreen App/Info.plist && grep -q NSLocalNetworkUsageDescription App/Info.plist
 
-      - name: Boot iPhone Simulator and Override Status Bar
+      - name: Select iPhone and iPad Simulators
         run: |
-          SIM_ID=$(xcrun simctl list devices available iPhone -j | python3 -c "
+          IPHONE_ID=$(xcrun simctl list devices available iPhone -j | python3 -c "
           import sys, json
           data = json.load(sys.stdin)
           devs = [d for r in data['devices'].values() for d in r if d.get('isAvailable')]
@@ -39,15 +39,29 @@ jobs:
           pick = pro[-1] if pro else (devs[-1] if devs else None)
           print(pick['udid'] if pick else '')
           ")
-          if [ -z "$SIM_ID" ]; then
+          if [ -z "$IPHONE_ID" ]; then
             echo "No available iPhone simulator found"
             exit 1
           fi
-          echo "Using simulator: $SIM_ID"
-          xcrun simctl boot "$SIM_ID" || true
-          xcrun simctl bootstatus "$SIM_ID" -b
-          xcrun simctl status_bar "$SIM_ID" override --time "9:41" --batteryState charged --batteryLevel 100 --wifiBars 3
-          echo "SIM_ID=$SIM_ID" >> "$GITHUB_ENV"
+
+          IPAD_ID=$(xcrun simctl list devices available iPad -j | python3 -c "
+          import sys, json
+          data = json.load(sys.stdin)
+          devs = [d for r in data['devices'].values() for d in r if d.get('isAvailable')]
+          pro13 = [d for d in devs if 'iPad Pro 13-inch' in d.get('name', '')]
+          pro = [d for d in devs if 'iPad Pro' in d.get('name', '')]
+          pick = pro13[-1] if pro13 else (pro[-1] if pro else (devs[-1] if devs else None))
+          print(pick['udid'] if pick else '')
+          ")
+          if [ -z "$IPAD_ID" ]; then
+            echo "No available iPad simulator found"
+            exit 1
+          fi
+
+          echo "Using iPhone simulator: $IPHONE_ID"
+          echo "Using iPad simulator: $IPAD_ID"
+          echo "IPHONE_ID=$IPHONE_ID" >> "$GITHUB_ENV"
+          echo "IPAD_ID=$IPAD_ID" >> "$GITHUB_ENV"
 
       - name: Build IPCams (iOS Simulator)
         run: |
@@ -56,38 +70,63 @@ jobs:
             -project IPCams.xcodeproj \
             -scheme IPCams \
             -sdk iphonesimulator \
-            -destination "platform=iOS Simulator,id=$SIM_ID" \
+            -destination "platform=iOS Simulator,id=$IPHONE_ID" \
             -configuration Debug \
             -derivedDataPath build \
             CODE_SIGNING_ALLOWED=NO
 
-      - name: Install IPCams.app on Simulator
+      - name: Capture iPhone Screenshots
         run: |
           APP_PATH="build/Build/Products/Debug-iphonesimulator/IPCams.app"
           if [ ! -d "$APP_PATH" ]; then
             echo "Expected app bundle not found at $APP_PATH"
             exit 1
           fi
-          xcrun simctl install "$SIM_ID" "$APP_PATH"
 
-      - name: Capture Simulator Screenshots
-        run: |
+          xcrun simctl boot "$IPHONE_ID" || true
+          xcrun simctl bootstatus "$IPHONE_ID" -b
+          xcrun simctl status_bar "$IPHONE_ID" override --time "9:41" --batteryState charged --batteryLevel 100 --wifiBars 3
+          xcrun simctl install "$IPHONE_ID" "$APP_PATH"
+
           mkdir -p screenshots
-          capture() {
+          capture_iphone() {
             local name="$1"
-            local tab="$2"
-            xcrun simctl terminate "$SIM_ID" com.ipcams.ios || true
-            xcrun simctl launch "$SIM_ID" com.ipcams.ios --demo-screenshot --screenshot-tab "$tab"
+            shift
+            xcrun simctl terminate "$IPHONE_ID" com.ipcams.ios || true
+            xcrun simctl launch "$IPHONE_ID" com.ipcams.ios --demo-screenshot "$@"
             sleep 4
-            xcrun simctl io "$SIM_ID" screenshot "screenshots/${name}.png"
+            xcrun simctl io "$IPHONE_ID" screenshot "screenshots/${name}.png"
           }
 
-          capture "01-live-dashboard" "live"
-          capture "02-cameras-list" "cameras"
-          capture "03-events-center" "events"
-          capture "04-settings" "settings"
-          capture "05-lan-qr-transfer" "transfer"
+          capture_iphone "01-iphone-portrait-16x9" --screenshot-tab live --screenshot-layout 2x2 --screenshot-viewer-mode compact16x9
+          capture_iphone "02-iphone-portrait-1b4s" --screenshot-tab live --screenshot-layout 1b4s --screenshot-viewer-mode compact16x9
+          capture_iphone "03-iphone-portrait-2x5" --screenshot-tab live --screenshot-layout 2x5 --screenshot-viewer-mode compact16x9
+          capture_iphone "04-iphone-landscape-1b4s" --screenshot-tab live --screenshot-layout 1b4s --screenshot-landscape
 
+          xcrun simctl shutdown "$IPHONE_ID" || true
+
+      - name: Capture iPad Screenshots
+        run: |
+          APP_PATH="build/Build/Products/Debug-iphonesimulator/IPCams.app"
+          xcrun simctl boot "$IPAD_ID" || true
+          xcrun simctl bootstatus "$IPAD_ID" -b
+          xcrun simctl status_bar "$IPAD_ID" override --time "9:41" --batteryState charged --batteryLevel 100 --wifiBars 3
+          xcrun simctl install "$IPAD_ID" "$APP_PATH"
+
+          capture_ipad() {
+            local name="$1"
+            shift
+            xcrun simctl terminate "$IPAD_ID" com.ipcams.ios || true
+            xcrun simctl launch "$IPAD_ID" com.ipcams.ios --demo-screenshot "$@"
+            sleep 4
+            xcrun simctl io "$IPAD_ID" screenshot "screenshots/${name}.png"
+          }
+
+          capture_ipad "05-ipad-landscape-1b4s" --screenshot-tab live --screenshot-layout 1b4s --screenshot-landscape --screenshot-viewer-mode fillGrid
+          capture_ipad "06-ipad-landscape-3x2" --screenshot-tab live --screenshot-layout 3x2 --screenshot-landscape --screenshot-viewer-mode compact16x9
+          capture_ipad "07-ipad-landscape-immersive" --screenshot-tab live --screenshot-layout 3x2 --screenshot-landscape --screenshot-immersive --screenshot-viewer-mode fillGrid
+
+          xcrun simctl shutdown "$IPAD_ID" || true
           ls -lh screenshots/
 
       - name: Upload Screenshots Artifact

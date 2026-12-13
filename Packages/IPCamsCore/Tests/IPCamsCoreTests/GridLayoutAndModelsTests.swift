@@ -154,4 +154,57 @@ final class GridLayoutAndModelsTests: XCTestCase {
         XCTAssertEqual(try decoder.decode(CameraEvent.self, from: encoder.encode(event)), event)
         XCTAssertEqual(try decoder.decode(AppSettings.self, from: encoder.encode(settings)), settings)
     }
+
+    func testPortraitOrientationAwareGridLayoutsAndColumnCounts() {
+        let bounds = NormalizedRect(x: 0, y: 0, width: 100, height: 100)
+        for layout in GridLayout.allCases {
+            let portraitRects = layout.normalizedCellRects(isPortrait: true)
+            XCTAssertEqual(portraitRects.count, layout.cellCount, "Portrait count mismatch for \(layout)")
+
+            let mapped = portraitRects.map {
+                NormalizedRect(
+                    x: $0.x * bounds.width,
+                    y: $0.y * bounds.height,
+                    width: $0.width * bounds.width,
+                    height: $0.height * bounds.height
+                )
+            }
+            let totalArea = mapped.reduce(0.0) { $0 + $1.area }
+            XCTAssertEqual(totalArea, bounds.area, accuracy: 0.001, "Portrait coverage mismatch for \(layout)")
+
+            for i in 0..<mapped.count {
+                XCTAssertGreaterThanOrEqual(mapped[i].minX, -0.0001)
+                XCTAssertGreaterThanOrEqual(mapped[i].minY, -0.0001)
+                XCTAssertLessThanOrEqual(mapped[i].maxX, 100.0001)
+                XCTAssertLessThanOrEqual(mapped[i].maxY, 100.0001)
+                for j in (i + 1)..<mapped.count {
+                    XCTAssertFalse(mapped[i].intersects(mapped[j]), "Portrait overlap in \(layout) between \(i) and \(j)")
+                }
+            }
+        }
+
+        // .grid2x5 transposes to 2 columns x 5 rows in Portrait
+        let grid2x5Portrait = GridLayout.grid2x5.normalizedCellRects(isPortrait: true)
+        XCTAssertEqual(grid2x5Portrait.count, 10)
+        XCTAssertEqual(Set(grid2x5Portrait.map { ($0.x * 1000).rounded() }).count, 2)
+        XCTAssertEqual(Set(grid2x5Portrait.map { ($0.y * 1000).rounded() }).count, 5)
+        XCTAssertEqual(grid2x5Portrait[0].width, 0.5, accuracy: 0.0001)
+        XCTAssertEqual(grid2x5Portrait[0].height, 0.2, accuracy: 0.0001)
+
+        // .oneBigFourSmall places hero full-width on top in Portrait
+        let heroPortrait = GridLayout.oneBigFourSmall.normalizedCellRects(isPortrait: true)
+        XCTAssertEqual(heroPortrait[0], NormalizedRect(x: 0.0, y: 0.0, width: 1.0, height: 0.5))
+        XCTAssertEqual(heroPortrait[1], NormalizedRect(x: 0.0, y: 0.5, width: 0.5, height: 0.25))
+        XCTAssertEqual(heroPortrait[4], NormalizedRect(x: 0.5, y: 0.75, width: 0.5, height: 0.25))
+
+        // portraitColumnCount() checks
+        XCTAssertEqual(GridLayout.single.portraitColumnCount(), 1)
+        XCTAssertEqual(GridLayout.twoVertical.portraitColumnCount(), 1)
+        XCTAssertEqual(GridLayout.grid2x5.portraitColumnCount(), 2)
+        XCTAssertEqual(GridLayout.oneBigFourSmall.portraitColumnCount(), 2)
+        XCTAssertEqual(GridLayout.oneBigFiveSmall.portraitColumnCount(), 3)
+        XCTAssertEqual(GridLayout.grid3x6.portraitColumnCount(), 3)
+        XCTAssertEqual(GridLayout.grid4x4.portraitColumnCount(), 4)
+        XCTAssertEqual(GridLayout.grid5x5.portraitColumnCount(), 4)
+    }
 }

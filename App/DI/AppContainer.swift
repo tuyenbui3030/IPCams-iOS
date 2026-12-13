@@ -76,6 +76,7 @@ public final class AppContainer {
     public var vendorExtrasByCompositeKey: [String: VendorTemplateExtra]
     public var isLoaded: Bool = false
     public var lastErrorMessage: String?
+    public var isLiveImmersiveMode: Bool = false
 
     public init(
         database: IPCamsDatabase? = nil,
@@ -263,7 +264,39 @@ public final class AppContainer {
                 twoWayAudioEnabled: true
             )
 
-            self.cameras = [frontPorch, driveway, backyard, nursery]
+            let livingRoom = CameraConfig(
+                name: "Living Room",
+                vendorId: "Amcrest",
+                modelId: "IPC",
+                protocolMode: .rtspTCP,
+                streamProfile: .main,
+                authMethod: .digest,
+                tlsPolicy: .modernStrict,
+                homeEndpoint: NetworkEndpoint(host: "192.168.1.44", port: 554, path: "/cam/realmonitor?channel=1&subtype=0"),
+                mainStreamPath: "/cam/realmonitor?channel=1&subtype=0",
+                subStreamPath: "/cam/realmonitor?channel=1&subtype=1",
+                tags: ["Indoor"],
+                motion: MotionSettings(enabled: true, sensitivity: 0.7),
+                audioEnabled: true
+            )
+
+            let garageSide = CameraConfig(
+                name: "Garage Side",
+                vendorId: "Imou",
+                modelId: "IPC",
+                protocolMode: .rtspTCP,
+                streamProfile: .main,
+                authMethod: .digest,
+                tlsPolicy: .modernStrict,
+                homeEndpoint: NetworkEndpoint(host: "192.168.1.45", port: 554, path: "/cam/realmonitor?channel=1&subtype=0"),
+                mainStreamPath: "/cam/realmonitor?channel=1&subtype=0",
+                subStreamPath: "/cam/realmonitor?channel=1&subtype=1",
+                tags: ["Outdoor"],
+                motion: MotionSettings(enabled: true, sensitivity: 0.68),
+                ai: AISettings(enabled: true, runOnlyOnMotion: true, detectPerson: true, detectVehicle: true)
+            )
+
+            self.cameras = [frontPorch, driveway, backyard, nursery, livingRoom, garageSide]
         }
 
         if dashboards.isEmpty, cameras.count >= 4 {
@@ -360,6 +393,34 @@ public final class AppContainer {
                     isPinned: false
                 )
             ]
+        }
+
+        if let layoutIndex = args.firstIndex(of: "--screenshot-layout"),
+           args.indices.contains(layoutIndex + 1),
+           let parsedLayout = Self.parseGridLayoutAlias(args[layoutIndex + 1]) {
+            if let selectedID = selectedDashboardID,
+               let idx = dashboards.firstIndex(where: { $0.id == selectedID }) {
+                dashboards[idx].layout = parsedLayout
+            } else if !dashboards.isEmpty {
+                dashboards[0].layout = parsedLayout
+                selectedDashboardID = dashboards[0].id
+            } else {
+                let dash = Dashboard(name: "Live", layout: parsedLayout, cameraIDs: cameras.map(\.id))
+                dashboards = [dash]
+                selectedDashboardID = dash.id
+            }
+        }
+
+        if args.contains("--screenshot-immersive") {
+            isLiveImmersiveMode = true
+        }
+
+        if let modeIndex = args.firstIndex(of: "--screenshot-viewer-mode"),
+           args.indices.contains(modeIndex + 1) {
+            let rawMode = args[modeIndex + 1].trimmingCharacters(in: .whitespacesAndNewlines)
+            if ["compact16x9", "fillGrid", "fitGrid"].contains(rawMode) {
+                UserDefaults.standard.set(rawMode, forKey: "ipcams.liveViewerMode")
+            }
         }
 
         if let tabIndex = args.firstIndex(of: "--screenshot-tab"),
