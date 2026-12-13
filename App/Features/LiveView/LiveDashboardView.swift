@@ -8,7 +8,7 @@ public struct LiveDashboardView: View {
     @Bindable public var container: AppContainer
 
     @State private var selectedTagFilter: String? = nil
-    @State private var fallbackLayout: GridLayout = .grid2x2
+    @State private var fallbackLayout: IPCamsCore.GridLayout = .grid2x2
     @State private var currentPage: Int = 0
     @State private var sequenceEnabled: Bool = false
     @State private var sequenceIntervalSeconds: Int = 10
@@ -26,7 +26,7 @@ public struct LiveDashboardView: View {
         return container.dashboards.first(where: { $0.id == id })
     }
 
-    private var currentLayout: GridLayout {
+    private var currentLayout: IPCamsCore.GridLayout {
         activeDashboard?.layout ?? fallbackLayout
     }
 
@@ -341,12 +341,12 @@ public struct LiveDashboardView: View {
     private var layoutPickerMenu: some View {
         Menu {
             Section("Symmetric Grids") {
-                ForEach(GridLayout.symmetricCases, id: \.self) { layout in
+                ForEach(IPCamsCore.GridLayout.symmetricCases, id: \.self) { layout in
                     layoutMenuButton(layout)
                 }
             }
             Section("Asymmetric Grids") {
-                ForEach(GridLayout.asymmetricCases, id: \.self) { layout in
+                ForEach(IPCamsCore.GridLayout.asymmetricCases, id: \.self) { layout in
                     layoutMenuButton(layout)
                 }
             }
@@ -359,7 +359,7 @@ public struct LiveDashboardView: View {
         }
     }
 
-    private func layoutMenuButton(_ layout: GridLayout) -> some View {
+    private func layoutMenuButton(_ layout: IPCamsCore.GridLayout) -> some View {
         Button {
             applyLayout(layout)
         } label: {
@@ -410,7 +410,7 @@ public struct LiveDashboardView: View {
 
     // MARK: - Actions & Session Sync
 
-    private func applyLayout(_ layout: GridLayout) {
+    private func applyLayout(_ layout: IPCamsCore.GridLayout) {
         fallbackLayout = layout
         currentPage = 0
         if var dashboard = activeDashboard {
@@ -475,8 +475,8 @@ public struct LiveDashboardView: View {
 
 // MARK: - GridLayout UI Presentation Helpers
 
-extension GridLayout {
-    static var symmetricCases: [GridLayout] {
+extension IPCamsCore.GridLayout {
+    static var symmetricCases: [IPCamsCore.GridLayout] {
         [
             .single, .twoVertical, .twoHorizontal, .three,
             .grid2x2, .grid2x3, .grid3x2, .grid3x3,
@@ -485,7 +485,7 @@ extension GridLayout {
         ]
     }
 
-    static var asymmetricCases: [GridLayout] {
+    static var asymmetricCases: [IPCamsCore.GridLayout] {
         [
             .oneBigFourSmall, .oneBigFiveSmall, .oneBigTwelveSmall,
             .twoBigEightSmall, .threeBigFourSmall

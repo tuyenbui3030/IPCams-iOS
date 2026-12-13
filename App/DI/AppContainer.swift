@@ -377,8 +377,8 @@ public final class AppContainer {
         }
     }
 
-    public static func parseGridLayoutAlias(_ raw: String) -> GridLayout? {
-        if let direct = GridLayout(rawValue: raw) {
+    public static func parseGridLayoutAlias(_ raw: String) -> IPCamsCore.GridLayout? {
+        if let direct = IPCamsCore.GridLayout(rawValue: raw) {
             return direct
         }
         switch raw.lowercased() {
