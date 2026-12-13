@@ -17,7 +17,9 @@ final class IPCamsBackupCodecTests: XCTestCase {
             subStreamPath: "/Streaming/Channels/102",
             username: "admin",
             credentialKeychainID: "cam-front-porch",
-            tags: ["Outdoor"]
+            tags: ["Outdoor"],
+            createdAt: Date(timeIntervalSince1970: 1_700_000_000),
+            updatedAt: Date(timeIntervalSince1970: 1_700_000_000)
         )
         let dashboard = Dashboard(
             name: "Outdoor",

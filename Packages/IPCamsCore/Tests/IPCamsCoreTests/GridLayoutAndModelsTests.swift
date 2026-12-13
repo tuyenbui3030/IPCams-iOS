@@ -97,7 +97,9 @@ final class GridLayoutAndModelsTests: XCTestCase {
             recording: RecordingSettings(enabled: true, destinations: [.local, .telegram]),
             transform: VideoTransform(rotationDegrees: 90, flipHorizontal: true),
             audioEnabled: true,
-            batteryPercent: 88
+            batteryPercent: 88,
+            createdAt: Date(timeIntervalSince1970: 1_700_000_000),
+            updatedAt: Date(timeIntervalSince1970: 1_700_000_000)
         )
 
         let dashboard = Dashboard(
