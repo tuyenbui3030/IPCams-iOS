@@ -101,4 +101,52 @@ final class CameraSessionAndRTSPTests: XCTestCase {
             )
         }
     }
+
+    func testAACAudioDecoderInlineDataAndRepeatedDecodeDisposeCycles() async {
+        let decoder = AACAudioDecoder()
+
+        // Empty payload must safely return nil
+        XCTAssertNil(decoder.decode(frameData: Data(), sampleRate: 8000, channels: 1))
+
+        // Exercise small inline Data payloads (1...14 bytes, Swift inline Data representation)
+        // across 8kHz / 16kHz and mono / stereo without EXC_BAD_ACCESS.
+        for length in 1...14 {
+            let payload = Data((0..<length).map { UInt8(($0 * 37 + 0x21) & 0xFF) })
+            _ = decoder.decode(frameData: payload, sampleRate: 8000, channels: 1)
+            _ = decoder.decode(frameData: payload, sampleRate: 8000, channels: 2)
+            _ = decoder.decode(frameData: payload, sampleRate: 16000, channels: 1)
+        }
+        decoder.dispose()
+
+        // Repeated decode/dispose cycles and concurrent access must not race or crash.
+        await withTaskGroup(of: Void.self) { group in
+            for worker in 0..<4 {
+                group.addTask {
+                    for iter in 0..<25 {
+                        let inlineSize = (iter % 14) + 1
+                        let bytes = Data((0..<inlineSize).map { UInt8(($0 + worker + iter) & 0xFF) })
+                        _ = decoder.decode(frameData: bytes, sampleRate: 8000, channels: 1)
+                        if iter % 5 == 0 {
+                            decoder.dispose()
+                        }
+                    }
+                }
+            }
+        }
+        decoder.dispose()
+
+        // Verify muted CameraAudioEngine without PCM tap skips decoding safely
+        let engine = CameraAudioEngine(cameraID: UUID())
+        engine.setMuted(true)
+        let packet = EncodedAudioPacket(
+            streamEpoch: 1,
+            codec: .aac,
+            pts: 0.0,
+            sampleRate: 8000,
+            channelCount: 1,
+            data: Data([0x01, 0x02, 0x03, 0x04])
+        )
+        engine.ingestAudioPacket(packet)
+        engine.stop()
+    }
 }

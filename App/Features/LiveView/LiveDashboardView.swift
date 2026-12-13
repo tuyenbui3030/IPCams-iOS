@@ -282,17 +282,23 @@ public struct LiveDashboardView: View {
     }
 
     private var emptySlotPlaceholder: some View {
-        RoundedRectangle(cornerRadius: 8, style: .continuous)
-            .fill(Color.white.opacity(0.03))
-            .overlay(
-                RoundedRectangle(cornerRadius: 8, style: .continuous)
-                    .strokeBorder(Color.white.opacity(0.07), style: StrokeStyle(lineWidth: 1, dash: [4, 4]))
-            )
-            .overlay {
-                Image(systemName: "video.badge.plus")
-                    .font(.caption)
-                    .foregroundStyle(.white.opacity(0.18))
-            }
+        Button {
+            showAddCameraSheet = true
+        } label: {
+            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                .fill(Color.white.opacity(0.03))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 8, style: .continuous)
+                        .strokeBorder(Color.white.opacity(0.07), style: StrokeStyle(lineWidth: 1, dash: [4, 4]))
+                )
+                .overlay {
+                    Image(systemName: "video.badge.plus")
+                        .font(.caption)
+                        .foregroundStyle(.white.opacity(0.18))
+                }
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Add Camera")
     }
 
     // MARK: - Toolbar Controls

@@ -119,11 +119,15 @@ public final class DirectSampleBufferRenderer {
             }
         }
 
-        // Recover automatically if layer entered `.failed`
-        if displayLayer.status == .failed || displayLayer.sampleBufferRenderer.status == .failed {
-            let err = displayLayer.error ?? displayLayer.sampleBufferRenderer.error
+        // Recover automatically if renderer entered `.failed` or requires flush after reparenting/backgrounding
+        let renderer = displayLayer.sampleBufferRenderer
+        if renderer.status == .failed || renderer.requiresFlushToResumeDecoding {
+            let wasFailed = renderer.status == .failed
+            let err = renderer.error
             recoverFromFailureOrBackground()
-            onDecoderFailure?(err)
+            if wasFailed {
+                onDecoderFailure?(err)
+            }
         }
 
         let prepared = NALFormatConverter.prepareSamplePayload(
@@ -172,7 +176,6 @@ public final class DirectSampleBufferRenderer {
             )
             attachDisplayImmediately(sampleBuffer)
 
-            let renderer = displayLayer.sampleBufferRenderer
             if renderer.isReadyForMoreMediaData {
                 renderer.enqueue(sampleBuffer)
                 waitingForIDR = false

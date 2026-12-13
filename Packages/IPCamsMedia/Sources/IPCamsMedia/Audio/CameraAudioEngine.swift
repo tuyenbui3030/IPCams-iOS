@@ -147,6 +147,7 @@ public enum G711Codec: Sendable {
 
 /// Hardware/AudioToolbox AAC-LC decoder (`AudioConverterRef`) turning raw AAC frames into Float32 PCM.
 public final class AACAudioDecoder: @unchecked Sendable {
+    private let lock = OSAllocatedUnfairLock()
     private var converter: AudioConverterRef?
     private var configuredSampleRate: Double = 0
     private var configuredChannels: Int = 0
@@ -158,6 +159,12 @@ public final class AACAudioDecoder: @unchecked Sendable {
     }
 
     public func dispose() {
+        lock.lock()
+        disposeLocked()
+        lock.unlock()
+    }
+
+    private func disposeLocked() {
         if let converter {
             AudioConverterDispose(converter)
             self.converter = nil
@@ -171,8 +178,11 @@ public final class AACAudioDecoder: @unchecked Sendable {
         let safeRate = max(8000, sampleRate)
         let safeChannels = max(1, min(2, channels))
 
+        lock.lock()
+        defer { lock.unlock() }
+
         if converter == nil || configuredSampleRate != safeRate || configuredChannels != safeChannels {
-            guard setupConverter(sampleRate: safeRate, channels: safeChannels) else {
+            guard setupConverterLocked(sampleRate: safeRate, channels: safeChannels) else {
                 return nil
             }
         }
@@ -183,18 +193,29 @@ public final class AACAudioDecoder: @unchecked Sendable {
         var ioOutputDataPacketSize = maxFramesPerPacket
 
         final class InputState {
-            let data: Data
+            let bufferPtr: UnsafeMutableRawPointer
+            let byteCount: Int
             var consumed = false
             let packetDescPtr: UnsafeMutablePointer<AudioStreamPacketDescription>
 
             init(data: Data) {
-                self.data = data
+                let count = data.count
+                self.byteCount = count
+                let ptr = UnsafeMutableRawPointer.allocate(byteCount: max(1, count), alignment: 1)
+                if count > 0 {
+                    data.withUnsafeBytes { raw in
+                        if let base = raw.baseAddress {
+                            ptr.copyMemory(from: base, byteCount: count)
+                        }
+                    }
+                }
+                self.bufferPtr = ptr
                 self.packetDescPtr = UnsafeMutablePointer<AudioStreamPacketDescription>.allocate(capacity: 1)
                 self.packetDescPtr.initialize(
                     to: AudioStreamPacketDescription(
                         mStartOffset: 0,
                         mVariableFramesInPacket: 0,
-                        mDataByteSize: UInt32(data.count)
+                        mDataByteSize: UInt32(count)
                     )
                 )
             }
@@ -202,49 +223,49 @@ public final class AACAudioDecoder: @unchecked Sendable {
             deinit {
                 packetDescPtr.deinitialize(count: 1)
                 packetDescPtr.deallocate()
+                bufferPtr.deallocate()
             }
         }
 
         let state = InputState(data: frameData)
-        let userData = Unmanaged.passUnretained(state).toOpaque()
-
-        let status: OSStatus = outSamples.withUnsafeMutableBytes { outRaw in
-            var outputBufferList = AudioBufferList(
-                mNumberBuffers: 1,
-                mBuffers: AudioBuffer(
-                    mNumberChannels: UInt32(safeChannels),
-                    mDataByteSize: UInt32(outRaw.count),
-                    mData: outRaw.baseAddress
+        let status: OSStatus = withExtendedLifetime(state) {
+            let userData = Unmanaged.passUnretained(state).toOpaque()
+            return outSamples.withUnsafeMutableBytes { outRaw in
+                var outputBufferList = AudioBufferList(
+                    mNumberBuffers: 1,
+                    mBuffers: AudioBuffer(
+                        mNumberChannels: UInt32(safeChannels),
+                        mDataByteSize: UInt32(outRaw.count),
+                        mData: outRaw.baseAddress
+                    )
                 )
-            )
 
-            return AudioConverterFillComplexBuffer(
-                converter,
-                { _, ioNumberDataPackets, ioData, outDataPacketDescription, inUserData in
-                    guard let inUserData else { return -50 }
-                    let st = Unmanaged<InputState>.fromOpaque(inUserData).takeUnretainedValue()
-                    if st.consumed {
-                        ioNumberDataPackets.pointee = 0
-                        return -1
-                    }
-                    st.consumed = true
-                    ioNumberDataPackets.pointee = 1
-                    st.data.withUnsafeBytes { raw in
+                return AudioConverterFillComplexBuffer(
+                    converter,
+                    { _, ioNumberDataPackets, ioData, outDataPacketDescription, inUserData in
+                        guard let inUserData else { return -50 }
+                        let st = Unmanaged<InputState>.fromOpaque(inUserData).takeUnretainedValue()
+                        if st.consumed {
+                            ioNumberDataPackets.pointee = 0
+                            return -1
+                        }
+                        st.consumed = true
+                        ioNumberDataPackets.pointee = 1
                         ioData.pointee.mNumberBuffers = 1
                         ioData.pointee.mBuffers.mNumberChannels = 1
-                        ioData.pointee.mBuffers.mDataByteSize = UInt32(st.data.count)
-                        ioData.pointee.mBuffers.mData = UnsafeMutableRawPointer(mutating: raw.baseAddress)
-                    }
-                    if let outDesc = outDataPacketDescription {
-                        outDesc.pointee = st.packetDescPtr
-                    }
-                    return noErr
-                },
-                userData,
-                &ioOutputDataPacketSize,
-                &outputBufferList,
-                nil
-            )
+                        ioData.pointee.mBuffers.mDataByteSize = UInt32(st.byteCount)
+                        ioData.pointee.mBuffers.mData = st.bufferPtr
+                        if let outDesc = outDataPacketDescription {
+                            outDesc.pointee = st.packetDescPtr
+                        }
+                        return noErr
+                    },
+                    userData,
+                    &ioOutputDataPacketSize,
+                    &outputBufferList,
+                    nil
+                )
+            }
         }
 
         guard (status == noErr || status == -1), ioOutputDataPacketSize > 0 else {
@@ -254,8 +275,8 @@ public final class AACAudioDecoder: @unchecked Sendable {
         return Array(outSamples.prefix(validCount))
     }
 
-    private func setupConverter(sampleRate: Double, channels: Int) -> Bool {
-        dispose()
+    private func setupConverterLocked(sampleRate: Double, channels: Int) -> Bool {
+        disposeLocked()
 
         var inDesc = AudioStreamBasicDescription(
             mSampleRate: sampleRate,
@@ -383,6 +404,18 @@ public final class CameraAudioEngine: @unchecked Sendable {
     /// Decodes an incoming `EncodedAudioPacket` (G.711 uLaw/aLaw, PCM, AAC),
     /// applies software gain (`1x..4x`), emits `AudioPCMFrame`, and plays if squelch gate passes.
     public func ingestAudioPacket(_ packet: EncodedAudioPacket) {
+        lock.lock()
+        let gain = softwareGain
+        let squelchOn = squelchEnabled
+        let thresholdDB = squelchThresholdDB
+        let muted = isSpeakerMuted || (isPushToTalkActive && autoMuteSpeakerDuringPTT)
+        let pcmCallback = onAudioPCMFrame
+        lock.unlock()
+
+        if muted && pcmCallback == nil {
+            return
+        }
+
         let decodedSamples: [Float]
         switch packet.codec {
         case .g711uLaw:
@@ -402,14 +435,6 @@ public final class CameraAudioEngine: @unchecked Sendable {
         }
 
         guard !decodedSamples.isEmpty else { return }
-
-        lock.lock()
-        let gain = softwareGain
-        let squelchOn = squelchEnabled
-        let thresholdDB = squelchThresholdDB
-        let muted = isSpeakerMuted || (isPushToTalkActive && autoMuteSpeakerDuringPTT)
-        let pcmCallback = onAudioPCMFrame
-        lock.unlock()
 
         let amplifiedSamples: [Float]
         if gain > 1.001 {

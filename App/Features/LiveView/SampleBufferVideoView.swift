@@ -84,6 +84,7 @@ public struct SampleBufferVideoView: UIViewRepresentable {
 
     public func makeUIView(context: Context) -> VideoViewportContainerView {
         let view = VideoViewportContainerView()
+        context.coordinator.attach(to: view)
         view.configure(
             controller: controller,
             transform: transform,
@@ -91,7 +92,6 @@ public struct SampleBufferVideoView: UIViewRepresentable {
             activeDecoderTier: activeDecoderTier,
             snapshotImage: snapshotImage
         )
-        context.coordinator.attach(to: view)
         return view
     }
 
@@ -104,10 +104,13 @@ public struct SampleBufferVideoView: UIViewRepresentable {
             activeDecoderTier: activeDecoderTier,
             snapshotImage: snapshotImage
         )
-        context.coordinator.configurePiPIfNeeded(for: controller)
+        context.coordinator.syncAfterViewUpdate()
     }
 
     public static func dismantleUIView(_ uiView: VideoViewportContainerView, coordinator: Coordinator) {
+        uiView.scrollView.delegate = nil
+        uiView.onSingleTap = nil
+        uiView.onDoubleTapCustom = nil
         coordinator.teardownPiP()
         uiView.detachDisplayLayerIfOwned()
     }
@@ -125,6 +128,7 @@ public struct SampleBufferVideoView: UIViewRepresentable {
         private var pipController: AVPictureInPictureController?
         private var configuredLayerID: ObjectIdentifier?
         private var pipPossibleObservation: NSKeyValueObservation?
+        private var pendingStartPiP: Bool = false
 
         init(parent: SampleBufferVideoView) {
             self.parent = parent
@@ -139,35 +143,63 @@ public struct SampleBufferVideoView: UIViewRepresentable {
             view.onDoubleTapCustom = { [weak self] in
                 self?.parent.onDoubleTap?()
             }
-            configurePiPIfNeeded(for: parent.controller)
+            syncBridgeWiring()
         }
 
-        func configurePiPIfNeeded(for controller: CameraSessionController) {
+        func syncAfterViewUpdate() {
+            syncBridgeWiring()
+            if !parent.isActiveDisplay && !(pipController?.isPictureInPictureActive ?? false) {
+                teardownPiPController()
+                return
+            }
+            if let pipController {
+                // Tear down stale controller if stream switched between HLS and RTSP while PiP is inactive.
+                let targetID = ObjectIdentifier(targetPiPLayer(for: parent.controller))
+                if configuredLayerID != targetID && !pipController.isPictureInPictureActive {
+                    teardownPiPController()
+                }
+            }
+            syncBridgeState()
+        }
+
+        private func syncBridgeWiring() {
+            parent.pipBridge?.isPiPSupported = AVPictureInPictureController.isPictureInPictureSupported()
+            parent.pipBridge?.startAction = { [weak self] in
+                self?.startPiP()
+            }
+            parent.pipBridge?.stopAction = { [weak self] in
+                self?.stopPiP()
+            }
+        }
+
+        private func targetPiPLayer(for controller: CameraSessionController) -> CALayer {
             let isHLS = parent.activeDecoderTier == .avPlayerHLS
                 || controller.metrics.activeDecoderTier == .avPlayerHLS
                 || controller.config.protocolMode == .httpVideo
-
-            let targetLayer: CALayer
             if isHLS, let playerLayer = containerView?.hlsPlayerLayer {
-                targetLayer = playerLayer
-            } else {
-                targetLayer = controller.directRenderer.displayLayer
+                return playerLayer
             }
+            return controller.directRenderer.displayLayer
+        }
 
-            let layerID = ObjectIdentifier(targetLayer)
-            guard configuredLayerID != layerID else {
-                syncBridgeState()
+        func startPiP() {
+            guard parent.isActiveDisplay else { return }
+            guard AVPictureInPictureController.isPictureInPictureSupported() else { return }
+
+            if let existing = pipController {
+                if existing.isPictureInPictureActive {
+                    return
+                }
+                if existing.isPictureInPicturePossible {
+                    pendingStartPiP = false
+                    existing.startPictureInPicture()
+                } else {
+                    pendingStartPiP = true
+                }
                 return
             }
 
-            teardownPiP()
-            configuredLayerID = layerID
-
-            let supported = AVPictureInPictureController.isPictureInPictureSupported()
-            parent.pipBridge?.isPiPSupported = supported
-
-            guard supported else { return }
-
+            let targetLayer = targetPiPLayer(for: parent.controller)
             let pip: AVPictureInPictureController
             if let playerLayer = targetLayer as? AVPlayerLayer {
                 guard let playerPiP = AVPictureInPictureController(playerLayer: playerLayer) else {
@@ -176,40 +208,60 @@ public struct SampleBufferVideoView: UIViewRepresentable {
                 pip = playerPiP
             } else {
                 let contentSource = AVPictureInPictureController.ContentSource(
-                    sampleBufferDisplayLayer: controller.directRenderer.displayLayer,
+                    sampleBufferDisplayLayer: parent.controller.directRenderer.displayLayer,
                     playbackDelegate: self
                 )
                 pip = AVPictureInPictureController(contentSource: contentSource)
             }
+
+            configuredLayerID = ObjectIdentifier(targetLayer)
             pip.delegate = self
             pip.canStartPictureInPictureAutomaticallyFromInline = false
             self.pipController = pip
+            self.pendingStartPiP = true
 
             pipPossibleObservation = pip.observe(\.isPictureInPicturePossible, options: [.initial, .new]) { [weak self] ctrl, _ in
                 let possible = ctrl.isPictureInPicturePossible
                 Task { @MainActor [weak self] in
-                    self?.parent.pipBridge?.isPiPPossible = possible
+                    guard let self else { return }
+                    self.parent.pipBridge?.isPiPPossible = possible
+                    if possible && self.pendingStartPiP {
+                        self.pendingStartPiP = false
+                        self.pipController?.startPictureInPicture()
+                    }
                 }
-            }
-
-            parent.pipBridge?.startAction = { [weak pip] in
-                pip?.startPictureInPicture()
-            }
-            parent.pipBridge?.stopAction = { [weak pip] in
-                pip?.stopPictureInPicture()
             }
             syncBridgeState()
         }
 
-        func teardownPiP() {
+        func stopPiP() {
+            pendingStartPiP = false
+            if let pipController, pipController.isPictureInPictureActive {
+                pipController.stopPictureInPicture()
+            } else {
+                teardownPiPController()
+            }
+        }
+
+        private func teardownPiPController() {
+            let hadPiPController = pipController != nil
+            pendingStartPiP = false
             pipPossibleObservation?.invalidate()
             pipPossibleObservation = nil
             pipController?.delegate = nil
             pipController = nil
             configuredLayerID = nil
+            parent.pipBridge?.isPiPActive = false
+            parent.pipBridge?.isPiPPossible = false
+            if hadPiPController {
+                parent.controller.setPiPActive(false)
+            }
+        }
+
+        func teardownPiP() {
+            teardownPiPController()
             parent.pipBridge?.startAction = nil
             parent.pipBridge?.stopAction = nil
-            parent.pipBridge?.isPiPPossible = false
         }
 
         private func syncBridgeState() {
@@ -237,6 +289,7 @@ public struct SampleBufferVideoView: UIViewRepresentable {
         public func pictureInPictureControllerDidStartPictureInPicture(
             _ pictureInPictureController: AVPictureInPictureController
         ) {
+            pendingStartPiP = false
             parent.pipBridge?.isPiPActive = true
             parent.controller.setPiPActive(true)
         }
@@ -244,16 +297,14 @@ public struct SampleBufferVideoView: UIViewRepresentable {
         public func pictureInPictureControllerDidStopPictureInPicture(
             _ pictureInPictureController: AVPictureInPictureController
         ) {
-            parent.pipBridge?.isPiPActive = false
-            parent.controller.setPiPActive(false)
+            teardownPiPController()
         }
 
         public func pictureInPictureController(
             _ pictureInPictureController: AVPictureInPictureController,
             failedToStartPictureInPictureWithError error: Error
         ) {
-            parent.pipBridge?.isPiPActive = false
-            parent.controller.setPiPActive(false)
+            teardownPiPController()
         }
 
         // MARK: AVPictureInPictureSampleBufferPlaybackDelegate
@@ -369,29 +420,40 @@ public final class VideoViewportContainerView: UIView {
     ) {
         self.currentTransform = transform
 
-        let displayLayer = controller.directRenderer.displayLayer
-        displayLayer.videoGravity = transform.aspectFill ? .resizeAspectFill : .resizeAspect
         hlsPlayerLayer.videoGravity = transform.aspectFill ? .resizeAspectFill : .resizeAspect
         fallbackImageView.contentMode = transform.aspectFill ? .scaleAspectFill : .scaleAspectFit
 
-        if isActiveDisplay {
-            if attachedDisplayLayer !== displayLayer || displayLayer.superlayer !== transformContainerView.layer {
-                attachedDisplayLayer = displayLayer
-                CATransaction.begin()
-                CATransaction.setDisableActions(true)
-                transformContainerView.layer.insertSublayer(displayLayer, at: 0)
-                displayLayer.frame = transformContainerView.bounds
-                CATransaction.commit()
+        guard isActiveDisplay else {
+            if hlsPlayerLayer.player != nil {
+                hlsPlayerLayer.player = nil
             }
+            hlsPlayerLayer.isHidden = true
+            fallbackImageView.isHidden = true
+            attachedDisplayLayer = nil
+            applyVideoTransform()
+            return
         }
+
+        let displayLayer = controller.directRenderer.displayLayer
+        displayLayer.videoGravity = transform.aspectFill ? .resizeAspectFill : .resizeAspect
 
         let effectiveTier = activeDecoderTier ?? controller.metrics.activeDecoderTier
         let isHLS = effectiveTier == .avPlayerHLS || controller.config.protocolMode == .httpVideo
         let isMJPEG = effectiveTier == .mjpegSoftware
             || controller.config.protocolMode == .mjpegPush
             || controller.config.protocolMode == .snapshotJPEG
+        let mjpegCGImage = isMJPEG ? (snapshotImage ?? controller.latestSnapshotCGImage) : nil
 
-        if isHLS && isActiveDisplay {
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+
+        if attachedDisplayLayer !== displayLayer || displayLayer.superlayer !== transformContainerView.layer {
+            attachedDisplayLayer = displayLayer
+            transformContainerView.layer.insertSublayer(displayLayer, at: 0)
+            displayLayer.frame = transformContainerView.bounds
+        }
+
+        if isHLS {
             if hlsPlayerLayer.player !== controller.hlsAdapter.player {
                 hlsPlayerLayer.player = controller.hlsAdapter.player
             }
@@ -403,15 +465,18 @@ public final class VideoViewportContainerView: UIView {
                 hlsPlayerLayer.player = nil
             }
             hlsPlayerLayer.isHidden = true
-            if isMJPEG, let cgImage = snapshotImage ?? controller.latestSnapshotCGImage {
+            if let cgImage = mjpegCGImage {
                 fallbackImageView.image = UIImage(cgImage: cgImage)
                 fallbackImageView.isHidden = false
                 displayLayer.isHidden = true
             } else {
                 fallbackImageView.isHidden = true
                 displayLayer.isHidden = false
+                displayLayer.frame = transformContainerView.bounds
             }
         }
+
+        CATransaction.commit()
 
         applyVideoTransform()
     }
