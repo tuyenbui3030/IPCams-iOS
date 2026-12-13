@@ -148,11 +148,13 @@ final class AudioAlarmAndAlertsTests: XCTestCase {
         let loudSamples = [Float](repeating: 0.4, count: 256)
         // t = 0.0 -> starts loud window, sustained 0.0 < 1.0 -> nil.
         let frame0 = AudioPCMFrame(cameraID: cameraID, timestamp: 0.0, sampleRate: 16_000, channelCount: 1, samples: loudSamples)
-        XCTAssertNil(await detector.process(frame: frame0))
+        let result0 = await detector.process(frame: frame0)
+        XCTAssertNil(result0)
 
         // t = 0.5 -> sustained 0.5 < 1.0 -> nil.
         let frame1 = AudioPCMFrame(cameraID: cameraID, timestamp: 0.5, sampleRate: 16_000, channelCount: 1, samples: loudSamples)
-        XCTAssertNil(await detector.process(frame: frame1))
+        let result1 = await detector.process(frame: frame1)
+        XCTAssertNil(result1)
 
         // t = 1.1 -> sustained 1.1 >= 1.0 -> fires!
         let frame2 = AudioPCMFrame(cameraID: cameraID, timestamp: 1.1, sampleRate: 16_000, channelCount: 1, samples: loudSamples)

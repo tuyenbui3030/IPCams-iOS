@@ -41,20 +41,24 @@ final class MotionDetectorTests: XCTestCase {
         )
 
         let baseline = makeLumaFrame(offsetSeconds: 0.0, fill: 20)
-        XCTAssertNil(await detector.process(frame: baseline))
+        let baselineResult = await detector.process(frame: baseline)
+        XCTAssertNil(baselineResult)
 
         // Motion in disabled cell (col: 0, row: 0) after warmup -> ignored.
         let outsideMotion1 = makeFrameWithBrightCell(offsetSeconds: 3.5, col: 0, row: 0)
         let outsideMotion2 = makeFrameWithBrightCell(offsetSeconds: 4.1, col: 0, row: 0)
-        XCTAssertNil(await detector.process(frame: outsideMotion1))
-        XCTAssertNil(await detector.process(frame: outsideMotion2))
+        let outsideResult1 = await detector.process(frame: outsideMotion1)
+        XCTAssertNil(outsideResult1)
+        let outsideResult2 = await detector.process(frame: outsideMotion2)
+        XCTAssertNil(outsideResult2)
         let stateAfterOutside = await detector.state
         XCTAssertEqual(stateAfterOutside, .idle)
 
         // Motion in enabled cell (col: 4, row: 2) -> buffered then confirmed.
         let insideMotion1 = makeFrameWithBrightCell(offsetSeconds: 5.0, col: 4, row: 2)
         let insideMotion2 = makeFrameWithBrightCell(offsetSeconds: 5.6, col: 4, row: 2)
-        XCTAssertNil(await detector.process(frame: insideMotion1))
+        let insideResult1 = await detector.process(frame: insideMotion1)
+        XCTAssertNil(insideResult1)
         let stateWaiting = await detector.state
         XCTAssertEqual(stateWaiting, .waitingToRepeat)
 
@@ -76,35 +80,43 @@ final class MotionDetectorTests: XCTestCase {
         )
 
         // Warmup frames (0.0s .. 2.5s): even drastic luma jumps must be suppressed.
-        XCTAssertNil(await detector.process(frame: makeLumaFrame(offsetSeconds: 0.0, fill: 10)))
-        XCTAssertNil(await detector.process(frame: makeLumaFrame(offsetSeconds: 1.0, fill: 220)))
-        XCTAssertNil(await detector.process(frame: makeLumaFrame(offsetSeconds: 2.5, fill: 220)))
+        let warmup0 = await detector.process(frame: makeLumaFrame(offsetSeconds: 0.0, fill: 10))
+        XCTAssertNil(warmup0)
+        let warmup1 = await detector.process(frame: makeLumaFrame(offsetSeconds: 1.0, fill: 220))
+        XCTAssertNil(warmup1)
+        let warmup2 = await detector.process(frame: makeLumaFrame(offsetSeconds: 2.5, fill: 220))
+        XCTAssertNil(warmup2)
         let warmupState = await detector.state
         XCTAssertEqual(warmupState, .warmup)
 
         // Post-warmup steady frame matches settled exposure -> no alert.
-        XCTAssertNil(await detector.process(frame: makeLumaFrame(offsetSeconds: 3.5, fill: 220)))
+        let postWarmup = await detector.process(frame: makeLumaFrame(offsetSeconds: 3.5, fill: 220))
+        XCTAssertNil(postWarmup)
         let idleState = await detector.state
         XCTAssertEqual(idleState, .idle)
 
         // Trigger first motion hit at t = 4.5s -> enters waitingToRepeat.
-        XCTAssertNil(await detector.process(frame: makeFrameWithBrightCell(offsetSeconds: 4.5, col: 3, row: 3, background: 220, foreground: 20)))
+        let firstHit = await detector.process(frame: makeFrameWithBrightCell(offsetSeconds: 4.5, col: 3, row: 3, background: 220, foreground: 20))
+        XCTAssertNil(firstHit)
         let waitingState = await detector.state
         XCTAssertEqual(waitingState, .waitingToRepeat)
 
         // Simulate > 10.0s network gap (next frame arrives at t = 15.0s, delta = 10.5s).
         // Must clear pending motion and re-enter 3.0s warmup (15.0s .. 18.0s).
-        XCTAssertNil(await detector.process(frame: makeFrameWithBrightCell(offsetSeconds: 15.0, col: 3, row: 3, background: 220, foreground: 20)))
+        let gapResetHit = await detector.process(frame: makeFrameWithBrightCell(offsetSeconds: 15.0, col: 3, row: 3, background: 220, foreground: 20))
+        XCTAssertNil(gapResetHit)
         let postGapState = await detector.state
         XCTAssertEqual(postGapState, .warmup)
 
         // Still inside post-gap 3s warmup at t = 16.5s -> suppressed.
-        XCTAssertNil(await detector.process(frame: makeLumaFrame(offsetSeconds: 16.5, fill: 30)))
+        let midPostGapWarmup = await detector.process(frame: makeLumaFrame(offsetSeconds: 16.5, fill: 30))
+        XCTAssertNil(midPostGapWarmup)
         let stillWarmup = await detector.state
         XCTAssertEqual(stillWarmup, .warmup)
 
         // After post-gap warmup (t >= 18.0s), detector returns to normal operation.
-        XCTAssertNil(await detector.process(frame: makeLumaFrame(offsetSeconds: 18.5, fill: 30)))
+        let postGapIdle = await detector.process(frame: makeLumaFrame(offsetSeconds: 18.5, fill: 30))
+        XCTAssertNil(postGapIdle)
         let recoveredState = await detector.state
         XCTAssertEqual(recoveredState, .idle)
     }
@@ -121,16 +133,20 @@ final class MotionDetectorTests: XCTestCase {
         )
 
         // Baseline at 0.0s and post-warmup baseline at 3.5s.
-        XCTAssertNil(await detector.process(frame: makeLumaFrame(offsetSeconds: 0.0, fill: 20)))
-        XCTAssertNil(await detector.process(frame: makeLumaFrame(offsetSeconds: 3.5, fill: 20)))
+        let baseline0 = await detector.process(frame: makeLumaFrame(offsetSeconds: 0.0, fill: 20))
+        XCTAssertNil(baseline0)
+        let baseline1 = await detector.process(frame: makeLumaFrame(offsetSeconds: 3.5, fill: 20))
+        XCTAssertNil(baseline1)
 
         // First motion at t = 4.0s -> processed (0.5s after 3.5s) -> waitingToRepeat.
         let hit1 = makeFrameWithBrightCell(offsetSeconds: 4.0, col: 5, row: 4)
-        XCTAssertNil(await detector.process(frame: hit1))
+        let hit1Result = await detector.process(frame: hit1)
+        XCTAssertNil(hit1Result)
 
         // Frame at t = 4.25s (< 0.5s after 4.0s) -> throttled by Layer 2, must NOT confirm!
         let throttled = makeFrameWithBrightCell(offsetSeconds: 4.25, col: 5, row: 4)
-        XCTAssertNil(await detector.process(frame: throttled))
+        let throttledResult = await detector.process(frame: throttled)
+        XCTAssertNil(throttledResult)
         let stillWaiting = await detector.state
         XCTAssertEqual(stillWaiting, .waitingToRepeat)
 
@@ -152,26 +168,35 @@ final class MotionDetectorTests: XCTestCase {
             )
         )
 
-        XCTAssertNil(await detector.process(frame: makeLumaFrame(offsetSeconds: 0.0, fill: 15)))
-        XCTAssertNil(await detector.process(frame: makeLumaFrame(offsetSeconds: 3.5, fill: 15)))
+        let warmupBaseline = await detector.process(frame: makeLumaFrame(offsetSeconds: 0.0, fill: 15))
+        XCTAssertNil(warmupBaseline)
+        let settledBaseline = await detector.process(frame: makeLumaFrame(offsetSeconds: 3.5, fill: 15))
+        XCTAssertNil(settledBaseline)
 
         // First motion hit at t = 4.0s (captured right as object entered).
         let firstEnteringFrame = makeFrameWithBrightCell(offsetSeconds: 4.0, col: 2, row: 1)
-        XCTAssertNil(await detector.process(frame: firstEnteringFrame))
+        let firstEnteringResult = await detector.process(frame: firstEnteringFrame)
+        XCTAssertNil(firstEnteringResult)
         let waitingState = await detector.state
         XCTAssertEqual(waitingState, .waitingToRepeat)
 
         // Keep stream alive with calm frames every 5s (< 10s gap) up to t = 34.0s.
-        XCTAssertNil(await detector.process(frame: makeLumaFrame(offsetSeconds: 9.0, fill: 15)))
-        XCTAssertNil(await detector.process(frame: makeLumaFrame(offsetSeconds: 14.0, fill: 15)))
-        XCTAssertNil(await detector.process(frame: makeLumaFrame(offsetSeconds: 19.0, fill: 15)))
-        XCTAssertNil(await detector.process(frame: makeLumaFrame(offsetSeconds: 24.0, fill: 15)))
-        XCTAssertNil(await detector.process(frame: makeLumaFrame(offsetSeconds: 29.0, fill: 15)))
+        let calm9 = await detector.process(frame: makeLumaFrame(offsetSeconds: 9.0, fill: 15))
+        XCTAssertNil(calm9)
+        let calm14 = await detector.process(frame: makeLumaFrame(offsetSeconds: 14.0, fill: 15))
+        XCTAssertNil(calm14)
+        let calm19 = await detector.process(frame: makeLumaFrame(offsetSeconds: 19.0, fill: 15))
+        XCTAssertNil(calm19)
+        let calm24 = await detector.process(frame: makeLumaFrame(offsetSeconds: 24.0, fill: 15))
+        XCTAssertNil(calm24)
+        let calm29 = await detector.process(frame: makeLumaFrame(offsetSeconds: 29.0, fill: 15))
+        XCTAssertNil(calm29)
 
         // At t = 34.5s (30.5s after 4.0s > 30.0s debounce window), the old buffered frame MUST be discarded.
         // This motion frame becomes a fresh first hit rather than confirming against t = 4.0s!
         let newEnteringFrame = makeFrameWithBrightCell(offsetSeconds: 34.5, col: 10, row: 6)
-        XCTAssertNil(await detector.process(frame: newEnteringFrame))
+        let newEnteringResult = await detector.process(frame: newEnteringFrame)
+        XCTAssertNil(newEnteringResult)
         let reWaitingState = await detector.state
         XCTAssertEqual(reWaitingState, .waitingToRepeat)
 
@@ -194,8 +219,10 @@ final class MotionDetectorTests: XCTestCase {
             )
         )
 
-        XCTAssertNil(await detector.process(frame: makeLumaFrame(offsetSeconds: 0.0, fill: 10)))
-        XCTAssertNil(await detector.process(frame: makeLumaFrame(offsetSeconds: 3.5, fill: 10)))
+        let warmupBaseline = await detector.process(frame: makeLumaFrame(offsetSeconds: 0.0, fill: 10))
+        XCTAssertNil(warmupBaseline)
+        let settledBaseline = await detector.process(frame: makeLumaFrame(offsetSeconds: 3.5, fill: 10))
+        XCTAssertNil(settledBaseline)
 
         // Motion spans cells (col: 4, row: 2) through (col: 7, row: 4) -> 4 cols x 3 rows.
         let frame1 = makeFrameWithBrightRect(
@@ -209,7 +236,8 @@ final class MotionDetectorTests: XCTestCase {
             rows: 2...4
         )
 
-        XCTAssertNil(await detector.process(frame: frame1))
+        let firstHitResult = await detector.process(frame: frame1)
+        XCTAssertNil(firstHitResult)
         let result = await detector.process(frame: frame2)
         XCTAssertNotNil(result)
 
