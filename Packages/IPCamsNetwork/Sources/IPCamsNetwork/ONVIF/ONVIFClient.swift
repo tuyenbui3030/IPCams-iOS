@@ -724,11 +724,11 @@ public enum ONVIFXMLParser: Sendable {
             let videoEncoder = node.firstChild(localName: "VideoEncoderConfiguration")
             let encodingStr = videoEncoder?.firstChild(localName: "Encoding")?.trimmedText
             let resolution = videoEncoder?.firstChild(localName: "Resolution")
-            let width = resolution?.firstChild(localName: "Width")?.trimmedText.flatMap(Int.init)
-            let height = resolution?.firstChild(localName: "Height")?.trimmedText.flatMap(Int.init)
+            let width = resolution?.firstChild(localName: "Width").flatMap { Int($0.trimmedText) }
+            let height = resolution?.firstChild(localName: "Height").flatMap { Int($0.trimmedText) }
             let rateControl = videoEncoder?.firstChild(localName: "RateControl")
-            let fps = rateControl?.firstChild(localName: "FrameRateLimit")?.trimmedText.flatMap(Int.init)
-            let bitrate = rateControl?.firstChild(localName: "BitrateLimit")?.trimmedText.flatMap(Int.init)
+            let fps = rateControl?.firstChild(localName: "FrameRateLimit").flatMap { Int($0.trimmedText) }
+            let bitrate = rateControl?.firstChild(localName: "BitrateLimit").flatMap { Int($0.trimmedText) }
 
             let ptzConfig = node.firstChild(localName: "PTZConfiguration")
             let ptzNodeToken = ptzConfig?.firstChild(localName: "NodeToken")?.trimmedText
@@ -808,14 +808,14 @@ public enum ONVIFXMLParser: Sendable {
         let root = try XMLNodeParser.parse(data: data)
         let infoNodes = root.descendants(localName: "RecordingInformation")
 
-        return infoNodes.compactMap { node in
+        return infoNodes.compactMap { node -> ONVIFRecordingSummary? in
             guard let recordingToken = node.firstChild(localName: "RecordingToken")?.trimmedText,
                   !recordingToken.isEmpty else {
                 return nil
             }
             let sourceId = node.firstChild(localName: "Source")?.firstChild(localName: "SourceId")?.trimmedText
-            let earliest = node.firstChild(localName: "EarliestRecording")?.trimmedText.flatMap(parseISO8601)
-            let latest = node.firstChild(localName: "LatestRecording")?.trimmedText.flatMap(parseISO8601)
+            let earliest = node.firstChild(localName: "EarliestRecording").flatMap { parseISO8601($0.trimmedText) }
+            let latest = node.firstChild(localName: "LatestRecording").flatMap { parseISO8601($0.trimmedText) }
             let content = node.firstChild(localName: "Content")?.trimmedText
 
             let tracks = node.children(localName: "Track").compactMap { trackNode -> ONVIFRecordingTrack? in

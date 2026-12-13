@@ -122,7 +122,9 @@ public actor HomeAwayNetworkResolver {
         self.monitorBox = PathMonitorBox()
         self.ssidProvider = ssidProvider
         self.probeTimeout = probeTimeout
-        self.reachabilityProbe = reachabilityProbe ?? Self.defaultTCPLanProbe
+        self.reachabilityProbe = reachabilityProbe ?? { endpoint, timeout in
+            await Self.defaultTCPLanProbe(endpoint: endpoint, timeout: timeout)
+        }
         self.currentState = NetworkPathState(
             isSatisfied: true,
             isWiFi: true,
