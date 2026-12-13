@@ -32,7 +32,10 @@ public struct EventsTimelineView: View {
         _selectedDay = State(initialValue: initialDay)
         if let firstEvent = events.first {
             let comps = Calendar.current.dateComponents([.hour, .minute, .second], from: firstEvent.timestamp)
-            let secs = Double((comps.hour ?? 12) * 3600 + (comps.minute ?? 0) * 60 + (comps.second ?? 0))
+            let hour: Int = comps.hour ?? 12
+            let minute: Int = comps.minute ?? 0
+            let second: Int = comps.second ?? 0
+            let secs = Double(hour * 3600 + minute * 60 + second)
             _scrubbedSecondsOfDay = State(initialValue: secs)
             _focusedEventID = State(initialValue: firstEvent.id)
         }
@@ -382,7 +385,10 @@ public struct EventsTimelineView: View {
 
     private func secondsOfDay(for date: Date) -> Double {
         let comps = Calendar.current.dateComponents([.hour, .minute, .second], from: date)
-        return Double((comps.hour ?? 0) * 3600 + (comps.minute ?? 0) * 60 + (comps.second ?? 0))
+        let hour: Int = comps.hour ?? 0
+        let minute: Int = comps.minute ?? 0
+        let second: Int = comps.second ?? 0
+        return Double(hour * 3600 + minute * 60 + second)
     }
 
     private func formattedTimeOfDay(_ seconds: Double) -> String {
