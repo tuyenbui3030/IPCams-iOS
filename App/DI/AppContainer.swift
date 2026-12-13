@@ -267,8 +267,8 @@ public final class AppContainer {
         }
 
         if dashboards.isEmpty, cameras.count >= 4 {
-            let allDashboard = Dashboard(
-                name: "All Cameras",
+            let homeDashboard = Dashboard(
+                name: "Home 2×2",
                 layout: .grid2x2,
                 cameraIDs: cameras.map(\.id)
             )
@@ -279,10 +279,10 @@ public final class AppContainer {
                 layout: .oneBigFourSmall,
                 cameraIDs: outdoorIDs
             )
-            self.dashboards = [allDashboard, outdoorDashboard]
-            self.selectedDashboardID = allDashboard.id
-        } else if let allDashboard = dashboards.first(where: { $0.name == "All Cameras" }) {
-            self.selectedDashboardID = allDashboard.id
+            self.dashboards = [homeDashboard, outdoorDashboard]
+            self.selectedDashboardID = homeDashboard.id
+        } else if let homeDashboard = dashboards.first(where: { $0.name == "Home 2×2" }) {
+            self.selectedDashboardID = homeDashboard.id
         }
 
         if events.isEmpty, cameras.count >= 4 {
