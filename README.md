@@ -25,6 +25,12 @@ Dự án cũng cung cấp nền tảng kiến trúc và cấu hình build cho ph
 - **Swift Packages (`Package.swift`):** `IPCamsCore`, `IPCamsNetwork`, `IPCamsMedia`, `IPCamsAnalytics` (tương ứng trong `Packages/`).
 - **Cấu hình ứng dụng & tài nguyên:** [project.yml](project.yml) (XcodeGen), [App/Info.plist](App/Info.plist), [App/Resources/vendors.json](App/Resources/vendors.json), [App/Resources/Assets.xcassets](App/Resources/Assets.xcassets/Contents.json), và CI workflow [.github/workflows/ios-ci.yml](.github/workflows/ios-ci.yml).
 
+### Ảnh chụp thực tế trên iOS Simulator (Xcode 26.3 / iOS 26)
+
+| Live Dashboard (2×2) | Cameras | Events & Archive | Settings | LAN QR Transfer |
+| :---: | :---: | :---: | :---: | :---: |
+| ![Live Dashboard](docs/screenshots/01-live-dashboard.png) | ![Cameras](docs/screenshots/02-cameras-list.png) | ![Events](docs/screenshots/03-events-center.png) | ![Settings](docs/screenshots/04-settings.png) | ![LAN QR Transfer](docs/screenshots/05-lan-qr-transfer.png) |
+
 ### Các bước build iOS trên macOS
 
 ```bash
