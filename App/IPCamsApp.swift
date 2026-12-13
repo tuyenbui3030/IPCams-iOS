@@ -18,6 +18,7 @@ struct IPCamsApp: App {
                 .tint(Color(red: 0.22, green: 0.74, blue: 0.97))
                 .task {
                     await container.reloadAll()
+                    await container.seedScreenshotDemoIfNeeded()
                     applyIdleTimer(keepAwake: container.settings.keepScreenAwake)
                 }
                 .onOpenURL { url in
@@ -131,10 +132,11 @@ private struct RootShellView: View {
         }
         .sheet(
             isPresented: Binding(
-                get: { container.pendingPairingURI != nil },
+                get: { container.pendingPairingURI != nil || container.presentTransferSheetForDemo },
                 set: { isPresented in
                     if !isPresented {
                         container.pendingPairingURI = nil
+                        container.presentTransferSheetForDemo = false
                     }
                 }
             )

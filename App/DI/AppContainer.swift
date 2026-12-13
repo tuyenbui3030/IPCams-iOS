@@ -72,6 +72,7 @@ public final class AppContainer {
     public var pendingRTSPURL: URL?
     public var isPresentingAddCamera: Bool = false
     public var isPresentingLANTransfer: Bool = false
+    public var presentTransferSheetForDemo: Bool = false
     public var vendorExtrasByCompositeKey: [String: VendorTemplateExtra]
     public var isLoaded: Bool = false
     public var lastErrorMessage: String?
@@ -168,6 +169,220 @@ public final class AppContainer {
             self.lastErrorMessage = nil
         } catch {
             self.lastErrorMessage = error.localizedDescription
+        }
+    }
+
+    /// Seeds deterministic in-memory demo cameras, dashboards, events, and selected tab
+    /// when launched with `--demo-screenshot` for simulator UI capture.
+    public func seedScreenshotDemoIfNeeded() async {
+        let args = ProcessInfo.processInfo.arguments
+        guard args.contains("--demo-screenshot") else { return }
+
+        settings.appLockEnabled = false
+        settings.darkModeOnly = true
+
+        if cameras.isEmpty {
+            let frontPorch = CameraConfig(
+                name: "Front Porch",
+                vendorId: "Reolink",
+                modelId: "RLC-810A",
+                protocolMode: .rtspTCP,
+                streamProfile: .main,
+                authMethod: .digest,
+                tlsPolicy: .modernStrict,
+                homeEndpoint: NetworkEndpoint(host: "192.168.1.40", port: 554, path: "/h264Preview_01_main"),
+                mainStreamPath: "/h264Preview_01_main",
+                subStreamPath: "/h264Preview_01_sub",
+                snapshotPath: "/cgi-bin/api.cgi?cmd=Snap",
+                tags: ["Outdoor", "Front"],
+                ptz: PTZSettings(
+                    supported: true,
+                    presets: [
+                        PTZPreset(id: 1, name: "Doorstep"),
+                        PTZPreset(id: 2, name: "Walkway")
+                    ]
+                ),
+                motion: MotionSettings(enabled: true, sensitivity: 0.72, onCameraMotion: true),
+                ai: AISettings(enabled: true, runOnlyOnMotion: true, detectPerson: true, detectVehicle: true),
+                batteryPercent: nil
+            )
+
+            let driveway = CameraConfig(
+                name: "Driveway 4K",
+                vendorId: "Hikvision",
+                modelId: "DS-2CD2",
+                protocolMode: .rtspTCP,
+                streamProfile: .main,
+                authMethod: .digest,
+                tlsPolicy: .modernStrict,
+                homeEndpoint: NetworkEndpoint(host: "192.168.1.41", port: 554, path: "/Streaming/Channels/101"),
+                mainStreamPath: "/Streaming/Channels/101",
+                subStreamPath: "/Streaming/Channels/102",
+                tags: ["Outdoor", "Front"],
+                motion: MotionSettings(enabled: true, sensitivity: 0.65),
+                ai: AISettings(enabled: true, runOnlyOnMotion: true, detectPerson: false, detectVehicle: true),
+                recording: RecordingSettings(enabled: true, destinations: [.local, .cloud])
+            )
+
+            let backyard = CameraConfig(
+                name: "Backyard Patio",
+                vendorId: "Tapo",
+                modelId: "C210",
+                protocolMode: .rtspTCP,
+                streamProfile: .main,
+                authMethod: .basic,
+                tlsPolicy: .modernStrict,
+                homeEndpoint: NetworkEndpoint(host: "192.168.1.42", port: 554, path: "/stream1"),
+                mainStreamPath: "/stream1",
+                subStreamPath: "/stream2",
+                tags: ["Outdoor"],
+                ptz: PTZSettings(
+                    supported: true,
+                    presets: [
+                        PTZPreset(id: 1, name: "Deck"),
+                        PTZPreset(id: 2, name: "Garden")
+                    ]
+                ),
+                batteryPercent: 86
+            )
+
+            let nursery = CameraConfig(
+                name: "Nursery Cam",
+                vendorId: "Axis",
+                modelId: "VAPIX",
+                protocolMode: .rtspTCP,
+                streamProfile: .main,
+                authMethod: .digest,
+                tlsPolicy: .modernStrict,
+                homeEndpoint: NetworkEndpoint(host: "192.168.1.43", port: 554, path: "/axis-media/media.amp"),
+                mainStreamPath: "/axis-media/media.amp",
+                tags: ["Indoor"],
+                motion: MotionSettings(enabled: true, sensitivity: 0.8),
+                ai: AISettings(enabled: true, runOnlyOnMotion: false, detectPerson: true, detectPet: true),
+                audioEnabled: true,
+                twoWayAudioEnabled: true
+            )
+
+            self.cameras = [frontPorch, driveway, backyard, nursery]
+        }
+
+        if dashboards.isEmpty, cameras.count >= 4 {
+            let allDashboard = Dashboard(
+                name: "All Cameras",
+                layout: .grid2x2,
+                cameraIDs: cameras.map(\.id)
+            )
+            let outdoorIDs = cameras.filter { $0.tags.contains("Outdoor") }.map(\.id)
+            let outdoorDashboard = Dashboard(
+                name: "Outdoor",
+                tagFilter: "Outdoor",
+                layout: .oneBigFourSmall,
+                cameraIDs: outdoorIDs
+            )
+            self.dashboards = [allDashboard, outdoorDashboard]
+            self.selectedDashboardID = allDashboard.id
+        } else if let allDashboard = dashboards.first(where: { $0.name == "All Cameras" }) {
+            self.selectedDashboardID = allDashboard.id
+        }
+
+        if events.isEmpty, cameras.count >= 4 {
+            let frontPorch = cameras[0]
+            let driveway = cameras[1]
+            let backyard = cameras[2]
+            let nursery = cameras[3]
+            let now = Date()
+
+            self.events = [
+                CameraEvent(
+                    cameraID: frontPorch.id,
+                    cameraName: frontPorch.name,
+                    kind: .person,
+                    source: .local,
+                    timestamp: now.addingTimeInterval(-18 * 60),
+                    durationSeconds: 14,
+                    confidence: 0.94,
+                    roiNormalized: NormalizedRect(x: 0.34, y: 0.28, width: 0.18, height: 0.48),
+                    isPinned: true
+                ),
+                CameraEvent(
+                    cameraID: driveway.id,
+                    cameraName: driveway.name,
+                    kind: .vehicle,
+                    source: .onvifProfileG,
+                    timestamp: now.addingTimeInterval(-75 * 60),
+                    durationSeconds: 22,
+                    confidence: 0.89,
+                    roiNormalized: NormalizedRect(x: 0.12, y: 0.42, width: 0.36, height: 0.26),
+                    isPinned: false
+                ),
+                CameraEvent(
+                    cameraID: backyard.id,
+                    cameraName: backyard.name,
+                    kind: .pet,
+                    source: .local,
+                    timestamp: now.addingTimeInterval(-2.5 * 3600),
+                    durationSeconds: 9,
+                    confidence: 0.82,
+                    roiNormalized: NormalizedRect(x: 0.52, y: 0.58, width: 0.14, height: 0.19),
+                    isPinned: false
+                ),
+                CameraEvent(
+                    cameraID: frontPorch.id,
+                    cameraName: frontPorch.name,
+                    kind: .doorbell,
+                    source: .onvifProfileG,
+                    timestamp: now.addingTimeInterval(-4.0 * 3600),
+                    durationSeconds: 18,
+                    confidence: 0.96,
+                    roiNormalized: NormalizedRect(x: 0.40, y: 0.22, width: 0.22, height: 0.55),
+                    isPinned: true
+                ),
+                CameraEvent(
+                    cameraID: nursery.id,
+                    cameraName: nursery.name,
+                    kind: .sound,
+                    source: .local,
+                    timestamp: now.addingTimeInterval(-5.5 * 3600),
+                    durationSeconds: 6,
+                    confidence: 0.87,
+                    roiNormalized: nil,
+                    isPinned: false
+                ),
+                CameraEvent(
+                    cameraID: driveway.id,
+                    cameraName: driveway.name,
+                    kind: .motion,
+                    source: .onvifProfileG,
+                    timestamp: now.addingTimeInterval(-7.5 * 3600),
+                    durationSeconds: 11,
+                    confidence: 0.78,
+                    roiNormalized: NormalizedRect(x: 0.08, y: 0.35, width: 0.28, height: 0.30),
+                    isPinned: false
+                )
+            ]
+        }
+
+        if let tabIndex = args.firstIndex(of: "--screenshot-tab"),
+           args.indices.contains(tabIndex + 1) {
+            switch args[tabIndex + 1].lowercased() {
+            case "live":
+                selectedTab = .live
+                presentTransferSheetForDemo = false
+            case "cameras":
+                selectedTab = .cameras
+                presentTransferSheetForDemo = false
+            case "events":
+                selectedTab = .events
+                presentTransferSheetForDemo = false
+            case "settings":
+                selectedTab = .settings
+                presentTransferSheetForDemo = false
+            case "transfer":
+                selectedTab = .cameras
+                presentTransferSheetForDemo = true
+            default:
+                break
+            }
         }
     }
 
