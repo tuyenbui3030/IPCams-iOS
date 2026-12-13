@@ -153,8 +153,8 @@ final class SDPAndRTPTests: XCTestCase {
         depacketizer.onONVIFMetadata = { data, _ in metadataPayloads.append(data) }
 
         // H.265 FU (NAL type 49): PayloadHdr (0x62, 0x01 -> type 49), FU header (S=1, E=0, FuType=19 IDR_W_RADL)
-        let fu1 = Data([0x62, 0x01, 0x80 | 19, 0xAA, 0xBB])
-        let fu2 = Data([0x62, 0x01, 0x40 | 19, 0xCC, 0xDD])
+        let fu1 = Data([0x62, 0x01, UInt8(0x80 | 19), 0xAA, 0xBB])
+        let fu2 = Data([0x62, 0x01, UInt8(0x40 | 19), 0xCC, 0xDD])
 
         depacketizer.ingestRTPPacket(makeRTPPacket(payloadType: 96, sequence: 10, timestamp: 18000, marker: false, payload: fu1))
         depacketizer.ingestRTPPacket(makeRTPPacket(payloadType: 96, sequence: 11, timestamp: 18000, marker: true, payload: fu2))
