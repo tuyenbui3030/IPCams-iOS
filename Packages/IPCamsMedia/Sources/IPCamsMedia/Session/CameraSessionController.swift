@@ -259,13 +259,15 @@ public final class CameraSessionController {
         connectionState = .connecting
         lastErrorMessage = nil
 
-        let sessionTask = Task { [weak self] in
-            await self?.runSessionLoop()
+        let sessionTask = Task<Void, Never> { [weak self] in
+            guard let self else { return }
+            await self.runSessionLoop()
         }
         tasks.set(sessionTask, forKey: "session")
 
-        let metricsTask = Task { [weak self] in
-            await self?.runMetricsAndWatchdogLoop()
+        let metricsTask = Task<Void, Never> { [weak self] in
+            guard let self else { return }
+            await self.runMetricsAndWatchdogLoop()
         }
         tasks.set(metricsTask, forKey: "metrics")
     }
@@ -283,14 +285,16 @@ public final class CameraSessionController {
     public func reconnect() {
         tasks.cancelAll()
         connectionState = .reconnecting(attempt: 1)
-        let sessionTask = Task { [weak self] in
-            await self?.disconnectCurrentTransport()
-            await self?.runSessionLoop()
+        let sessionTask = Task<Void, Never> { [weak self] in
+            guard let self else { return }
+            await self.disconnectCurrentTransport()
+            await self.runSessionLoop()
         }
         tasks.set(sessionTask, forKey: "session")
 
-        let metricsTask = Task { [weak self] in
-            await self?.runMetricsAndWatchdogLoop()
+        let metricsTask = Task<Void, Never> { [weak self] in
+            guard let self else { return }
+            await self.runMetricsAndWatchdogLoop()
         }
         tasks.set(metricsTask, forKey: "metrics")
     }
